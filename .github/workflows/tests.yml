@@ -16,5 +16,20 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Run complete test suite
         run: python -m pytest -ra
+      - name: Lint for real errors
+        run: |
+          python -m pip install ruff
+          ruff check robotic_surgery tests examples
+      - name: CLI smoke runs
+        run: |
+          python -m robotic_surgery demo --json > /tmp/demo.json
+          python -m robotic_surgery five-heart-demo --json > /tmp/five.json
+          python -m robotic_surgery benchmark --iterations 100 > /tmp/bench.txt
+          python -m robotic_surgery learning sources > /tmp/sources.txt
+          python -m robotic_surgery learning run --limit 2 > /tmp/learn.json
+          python -m robotic_surgery mechanics-demo --force-n 0 10 --json > /tmp/mech.json
+          python -c "import json; [json.load(open(p)) for p in ['/tmp/demo.json','/tmp/five.json','/tmp/mech.json']]"
+          test -s /tmp/bench.txt
+          test -s /tmp/sources.txt
       - name: Compile package
         run: python -m compileall -q robotic_surgery tests
