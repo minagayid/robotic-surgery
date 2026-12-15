@@ -1,0 +1,27 @@
+# Reproducing the run
+
+## On Kaggle (what actually produced the numbers)
+
+1. Create a notebook and attach these three datasets as inputs:
+   `newslab/cholecseg8k`, `debeshjha1/kvasirinstrument`,
+   `humansintheloop/teeth-segmentation-on-dental-x-ray-images`.
+2. Set the accelerator to GPU T4 x2. The run takes about 9 minutes; CPU works but
+   is roughly 20x slower.
+3. Paste `train_kaggle.py` into a single code cell and run it.
+
+The script prints four `RES` lines (one per task), a `PARITY` line (torch versus
+NumPy on held-out frames, with the weight hash), and three marked blocks:
+`SUMMARY_JSON`, `INT8_JSON` and `SAMPLE_JSON`. The int8 block is the exported
+model; save it as `cholec_int8.json`.
+
+Determinism: seeds are fixed, but CUDA kernels are not bit-exact, so expect
+mIoU to move by about 0.01 between runs. An earlier run of the same
+configuration scored 0.1736 on the laparoscopic test split against 0.1608 here.
+
+## Locally (no GPU, no data)
+
+```bash
+cd offline
+python test_offline_model.py   # conv vs naive reference, quantisation error, network guard
+python verify.py               # only after the weights file is in place
+```

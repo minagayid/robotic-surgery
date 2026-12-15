@@ -1,0 +1,4 @@
+# The int8 weights are downloaded from the Kaggle Output tab, not committed.
+# See ../README.md and verify.py, which checks the sha256 before use.
+*
+!.gitignore
