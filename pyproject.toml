@@ -12,6 +12,8 @@ dependencies = ["numpy>=1.24", "PyYAML>=6.0"]
 
 [project.optional-dependencies]
 ml = ["torch>=2.1", "opencv-python>=4.8", "mediapipe>=0.10", "transformers>=4.40"]
+# Physics simulation backend for examples/mujoco_two_link_demo.py.
+sim = ["mujoco>=3.1"]
 dev = ["pytest>=7.4", "ruff>=0.4"]
 
 [project.scripts]
@@ -27,3 +29,7 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+
+[tool.ruff.lint]
+# Start with errors that break code, not style. Widen later once the tree is clean.
+select = ["F821", "F822", "F823", "E9"]

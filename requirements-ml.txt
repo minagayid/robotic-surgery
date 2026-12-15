@@ -1,4 +1,6 @@
-# Optional model backends; not needed by the deterministic mock pipeline.
+# Optional model backends for future work. Nothing in the current package
+# imports these, and CI does not install them; the learning pipeline is
+# mock-first and runs on NumPy alone.
 torch>=2.1
 opencv-python>=4.8
 mediapipe>=0.10
