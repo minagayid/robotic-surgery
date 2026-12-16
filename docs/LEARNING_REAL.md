@@ -116,6 +116,88 @@ and the model returns nonsense. The local self-test missed it because it generat
 its own weights in the NumPy layout; the shipped code now transposes explicitly
 and the run compares against real predictions.
 
+## Surgical workflow: recognising which step an operation is in
+
+Everything above answers "what is where in this frame". It does not answer "what
+is the surgeon doing now", and a system that only segments tissue cannot tell a
+suture from a dissection. This section is the first measured attempt at the second
+question.
+
+### Corpus
+
+Cholec80, 80 laparoscopic cholecystectomy operations, 13 surgeons, 51.25 hours,
+4,612,532 frames labelled at 25 fps, CC BY-NC-SA 4.0, downloaded from the CAMMA
+project's own storage. See `docs/SURGICAL_VIDEO_CORPUS.md` for why this is the
+only phase-labelled corpus in the corpus today and what the others would cost.
+
+The seven phases and their share of the corpus: Calot triangle dissection 40.6%,
+gallbladder dissection 31.7%, cleaning and coagulation 7.8%, clipping and cutting
+7.6%, preparation 4.6%, gallbladder packaging 4.1%, gallbladder retraction 3.6%.
+
+Split follows the corpus owner's own README: videos 1-32 train, 33-40 for
+validation, 41-80 for test. No frame of a test video informs training or model
+selection.
+
+### Method
+
+Frames are extracted at video keyframes, roughly one every six seconds, giving
+28,797 frames. Each frame goes through a small CNN (four double-conv blocks,
+32/64/128/256 channels, global average pool, 1,668,583 parameters in total) and the
+resulting 192-dimensional vector feeds a two-layer causal GRU over a 16-frame
+window, so the model sees the recent history of the operation and not only the
+current frame. Loss is class-weighted cross-entropy, normalised to mean 1 and
+capped at 20, because clipping and cutting is 7.6% of the data and an unweighted
+model simply never predicts it. Training used mixed precision, batch capped at 128
+frames per forward pass, 25 epochs, 29 minutes on one T4.
+
+### Results
+
+All numbers on the 40 held-out test operations, 15,686 frames.
+
+| Model | Frame accuracy | Macro F1 | Segmental F1 @10/25/50 | Edit distance |
+|---|---|---|---|---|
+| Majority phase | 0.3519 | 0.0744 | 0.2545 / 0.2545 / 0.2545 | 0.1458 |
+| CNN, no temporal model | 0.5277 | 0.4535 | 0.0960 / 0.0960 / 0.0964 | 0.0516 |
+| CNN + causal GRU | 0.6210 | 0.5548 | 0.3412 / 0.3466 / 0.3503 | 0.2272 |
+
+Per-phase F1 for the workflow model: Calot triangle dissection 0.695, gallbladder
+dissection 0.683, gallbladder retraction 0.635, preparation 0.626, cleaning and
+coagulation 0.548, gallbladder packaging 0.407, clipping and cutting 0.290.
+
+### What these numbers actually say
+
+The comparison that matters is rows two and three, because they share an encoder
+and differ only in whether the model has memory. Memory is worth 9.3 points of
+frame accuracy and 10.1 points of macro F1. The stronger evidence is edit
+distance, which scores the predicted sequence of steps against the real order:
+0.0516 without memory against 0.2272 with it. Without memory the model labels
+individual frames plausibly but jumps between phases, so its step sequence is
+almost worthless; the segmental F1 collapse from 0.35 to 0.096 says the same thing
+from a different angle. With memory it recovers about a fifth of the correct
+order. That is the first evidence in this repository that anything learns the
+order of a procedure rather than the appearance of a frame.
+
+It is also weak. Read the caveats as part of the result:
+
+- The best validation score landed on the last of 25 epochs, so the model was
+  still improving. This is undertrained, not converged.
+- Clipping and cutting, the precise step, is the weakest class at F1 0.290. It is
+  7.6% of the corpus. Class weighting stops the model ignoring it; it cannot
+  invent more of it.
+- Segmental F1 of 0.35 means roughly a third of predicted step segments line up
+  with a real one.
+- Keyframe sampling is about one frame every six seconds. Denser sampling is the
+  obvious next lever and is being measured separately.
+
+### What this is not
+
+This is workflow awareness. It tells a system which step of a cholecystectomy is
+in progress. It is not a control signal and it is not a step toward driving an
+instrument by itself: it carries no joint state, no force, no tissue response, no
+uncertainty calibration and no closed-loop safety layer, and it has never been
+evaluated against a clinical endpoint. Nothing here changes the distance described
+below.
+
 ## Reinforcement learning
 
 A planar two-link arm, joint limits +/-2.6 rad, action = joint delta clipped to
