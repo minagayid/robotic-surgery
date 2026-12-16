@@ -20,8 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import surgical_seg_int8 as m
 
-EXPECTED_SHA256 = 'd790660e3a0712b895e2e7cf1c5bd6259519ef20fc11abd0f43f13cf68d3a95b'
-EXPECTED_BYTES = 720217
+EXPECTED_SHA256 = '6505d517cc7a268fd73c41650fe0bda238b0da45eb74dfa88c39651d536e8991'
+EXPECTED_BYTES = 720215
 EXPECTED_LAYERS = 36
 
 

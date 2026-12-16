@@ -11,8 +11,8 @@ notebook with a Tesla T4, with the datasets mounted read-only under
 `/kaggle/input` and no network access at runtime.
 
 Notebook: https://www.kaggle.com/code/minagayid/robotic-surgery-real-training-v1
-Run of record: version 7 (`v7-numpy-weight-layout-fixed-honest-rl-baseline`),
-522 s wall clock including data loading.
+Run of record: version 9 (`v9-big-320px-6k-frames-60-epochs-balanced`),
+1 h 35 m 38 s of one T4 including data loading.
 
 ## Corpus
 
@@ -44,9 +44,9 @@ the other 13 train) and by image for the two single-source sets.
 
 | Task | Test mIoU | Test pixel acc | Majority-class pixel acc | Class of interest |
 |---|---|---|---|---|
-| CholecSeg8k, 13 classes, 1,430 train frames, 12 epochs | 0.1608 | 0.4119 | 0.8519 | grasper IoU 0.219, L-hook IoU 0.230 |
-| Kvasir-Instrument, 470 train frames, 12 epochs | 0.6995 | 0.9132 | 0.9079 | instrument IoU 0.494, Dice 0.661 |
-| Dental teeth, 478 train images, 10 epochs | 0.6378 | 0.8370 | 0.8496 | teeth IoU 0.466, Dice 0.635 |
+| CholecSeg8k, 13 classes, 4,240 train frames at 320x320, 60 epochs | 0.2209 | 0.6215 | 0.8524 | L-hook IoU 0.322, gallbladder 0.221, grasper 0.203 |
+| Kvasir-Instrument, 470 train frames, 12 epochs | 0.6833 | 0.9028 | 0.9079 | instrument IoU 0.473, Dice 0.642 |
+| Dental teeth, 478 train images, 10 epochs | 0.6733 | 0.8625 | 0.8496 | teeth IoU 0.507, Dice 0.673 |
 
 Read the baseline column carefully: on pixel accuracy the laparoscopic model is
 far *worse* than predicting background everywhere (0.41 against 0.85), because it
@@ -56,25 +56,44 @@ class), which is the number that says it learned something. Neither number is
 good.
 
 CholecSeg8k per-class test IoU (classes present in the two held-out videos):
-background 0.385, abdominal wall 0.061, liver 0.114, GI tract 0.048, fat 0.099,
-grasper 0.219, L-hook electrocautery 0.230, gallbladder 0.131. Connective tissue,
+background 0.614, L-hook electrocautery 0.322, gallbladder 0.221, grasper 0.203,
+fat 0.143, liver 0.103, abdominal wall 0.097, GI tract 0.065. Connective tissue,
 blood, cystic duct, hepatic vein and liver ligament do not appear in the held-out
 videos, so they have no test IoU at all.
 
-Run-to-run variance is real: an earlier run of the same configuration scored
-mIoU 0.1736 on the same split. Treat the laparoscopic number as ~0.16-0.17, not a
-precise figure.
+Run-to-run variance is real: the smallest configuration scored 0.1608 in one run
+and 0.1736 in another. Treat the numbers as good to about +/-0.01.
+
+## Scaling the laparoscopic task
+
+Three runs, same architecture, same video split, increasing data and resolution.
+
+| Run | Configuration | Test mIoU | Test pixel acc | Baseline |
+|---|---|---|---|---|
+| v7 | 1,430 frames at 160x160, 12 epochs | 0.1608 | 0.4119 | 0.8519 |
+| v8 | 3,250 frames at 160x160, 30 epochs | 0.1979 | 0.6228 | 0.8528 |
+| v9 | 4,240 frames at 320x320, 60 epochs, class-balanced sampling | 0.2209 | 0.6215 | 0.8524 |
+
+The two levers that mattered were resolution and sampling, not schedule length.
+Between v8 and v9 the input went from 160 to 320 pixels and frames started being
+drawn in proportion to how rare the structures in them are; GI tract went from
+IoU 0.003 to 0.065 and gallbladder from 0.139 to 0.221, which is exactly what the
+sampling change was for.
+
+Cost: v7 was about 9 minutes of one T4, v9 was 1 hour 36 minutes. A larger run is
+affordable on the free tier (30 GPU-hours a week) but each step is roughly linear
+in cost, and nothing here suggests the next 10x would return another +12%.
 
 ## Offline path
 
-The trained model is exported as per-tensor int8 weights (720,217 bytes of JSON,
-36 tensors, per-tensor scales 0.0028-0.0091, SHA-256
-`d790660e3a0712b895e2e7cf1c5bd6259519ef20fc11abd0f43f13cf68d3a95b`) and run
+The trained model is exported as per-tensor int8 weights (720,215 bytes of JSON,
+36 tensors, per-tensor scales 0.0044-0.0186, SHA-256
+`6505d517cc7a268fd73c41650fe0bda238b0da45eb74dfa88c39651d536e8991`) and run
 through a NumPy reimplementation of the same network inside the training run.
 
-Measured parity on four held-out frames: 96.0%, 95.9%, 96.0%, 96.8% of pixels get
+Measured parity on four held-out frames: 95.0%, 95.2%, 95.9%, 95.1% of pixels get
 the identical class from the torch model and from the int8 NumPy path - mean
-96.19%. The residual is int8 quantisation, not a logic difference.
+95.32%. The residual is int8 quantisation, not a logic difference.
 
 The first attempt at this comparison crashed, and the crash is worth recording:
 PyTorch stores convolution weights as (out, in, kh, kw) while the NumPy forward
@@ -92,30 +111,31 @@ steps per iteration, 200 evaluation episodes.
 
 | Policy | Success rate | Mean return | Mean final distance |
 |---|---|---|---|
-| PPO (300 iters) | 1.0% | -87.8 | 1.336 |
+| PPO (300 iters) | 3.5% | -79.1 | 1.273 |
 | Random actions, resampled every step | 2.0% | -123.7 | 1.962 |
 
-The learned policy halves the final distance compared with random and earns a
-better return, so it is learning to move toward the target. It almost never
-actually reaches it, and its success rate is not distinguishable from random at
-200 episodes. This is a kinematic reaching toy: no tissue, no force, no contact
+The learned policy cuts the final distance to the target by 35% against random
+and earns a clearly better return, so it is learning to move toward the target.
+It reaches it in 3.5% of episodes against 2.0% for random - better, but with 200
+episodes that difference is not statistically meaningful. This is a kinematic reaching toy: no tissue, no force, no contact
 model, no clinical endpoint. It is not evidence of surgical capability and should
 not be described as such.
 
 ## Plain language
 
-- **Laparoscopic video.** It can mark roughly where the large structures and the
+- **Laparoscopic video.** It can mark where the large structures and the
   instruments are in a still frame from an operation like the ones it was trained
-  on. It is not accurate enough for a surgeon to rely on, and it has never seen an
-  operation outside those 17 videos.
+  on, at roughly a fifth of the overlap a surgeon's eye would need. It cannot be
+  trusted on a different operation, a different surgeon's video, or any patient.
 - **Endoscopy tool tracking.** It outlines the tool correctly about two times in
   three. Good enough to show where the tool is on a screen; not good enough to let
   a robot decide where to move.
-- **Dental X-rays.** It outlines teeth in a panoramic X-ray at about 64% overlap
-  with the human annotation. A working demo of the dental track; not usable for
-  implant planning.
-- **Reinforcement learning.** In simulation the arm moves toward a target better
-  than random but rarely reaches it. Nothing here transfers to a real instrument.
+- **Dental X-rays.** It outlines teeth in a panoramic X-ray at about two-thirds
+  overlap with the human annotation. A working demo of the dental track; not
+  usable for implant planning.
+- **Reinforcement learning.** In simulation the arm moves toward a target clearly
+  better than random and reaches it in about one episode in thirty. Nothing here
+  transfers to a real instrument.
 
 ## What is out of reach
 

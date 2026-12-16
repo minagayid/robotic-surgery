@@ -26,8 +26,8 @@ it from the Kaggle version's Output tab and put it at
 The run prints the SHA-256 and byte size of that exact JSON (the `PARITY` line).
 The values measured on the run of record are:
 
-    720,217 bytes
-    sha256 d790660e3a0712b895e2e7cf1c5bd6259519ef20fc11abd0f43f13cf68d3a95b
+    720,215 bytes
+    sha256 6505d517cc7a268fd73c41650fe0bda238b0da45eb74dfa88c39651d536e8991
 
 `python verify.py` checks a downloaded file against them and then runs the NumPy
 forward pass with every socket disabled, so a truncated or swapped file is caught

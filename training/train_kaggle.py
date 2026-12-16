@@ -101,23 +101,40 @@ def class_weights(Y, nclass, cap=20.0):
 
 
 def train_seg(Xtr, Ytr, Xva, Yva, nclass, epochs, lr=2e-3, bs=16, tag='seg'):
+    """Train with cross-entropy, inverse-frequency class weights and a cosine
+    learning-rate decay. Batches are built from the uint8 arrays on demand so a
+    few thousand 160x160 frames fit comfortably on one T4."""
     model = UNetSmall(3, nclass).to(DEV)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     cw = class_weights(Ytr, nclass)
     print(tag, 'class_weights', [round(float(v), 2) for v in cw.cpu().numpy()], flush=True)
-    Xtr_t = torch.from_numpy(Xtr).permute(0, 3, 1, 2).float().div(255).to(DEV)
-    Ytr_t = torch.from_numpy(Ytr).long().to(DEV)
     Xva_t = torch.from_numpy(Xva).permute(0, 3, 1, 2).float().div(255).to(DEV)
-    n = Xtr_t.shape[0]
+    n = Xtr.shape[0]
+    # Class-balanced frame sampling: a frame's weight is the mean inverse frequency
+    # of the classes it contains, so frames with rare structures (cystic duct, GI
+    # tract, blood) are drawn far more often than plain uniform shuffling would.
+    freq = np.bincount(Ytr.ravel(), minlength=nclass).astype(np.float64)
+    freq = np.maximum(freq, 1.0) / max(freq.sum(), 1.0)
+    inv = 1.0 / (freq + 1e-8)
+    present = np.zeros((n, nclass), np.float32)
+    for i in range(n):
+        present[i] = np.bincount(Ytr[i].ravel(), minlength=nclass) > 0
+    fw = (present * inv[None, :]).sum(1) / np.maximum(present.sum(1), 1.0)
+    fw = np.clip(fw, 0, np.percentile(fw, 99))
+    p_frame = fw / fw.sum()
+    rng = np.random.RandomState(SEED)
     hist = []
     for ep in range(epochs):
         model.train()
-        perm = torch.randperm(n, device=DEV)
+        for g in opt.param_groups:
+            g['lr'] = lr * 0.5 * (1.0 + math.cos(math.pi * ep / max(epochs, 1)))
         tot, nb = 0.0, 0
-        for i in range(0, n - bs + 1, bs):
-            idx = perm[i:i + bs]
+        for i in range(0, n, bs):
+            idx = rng.choice(n, size=min(bs, n - i), replace=True, p=p_frame)
+            xb = torch.from_numpy(Xtr[idx]).permute(0, 3, 1, 2).float().div(255).to(DEV)
+            yb = torch.from_numpy(Ytr[idx]).long().to(DEV)
             opt.zero_grad()
-            loss = F.cross_entropy(model(Xtr_t[idx]), Ytr_t[idx], weight=cw)
+            loss = F.cross_entropy(model(xb), yb, weight=cw)
             loss.backward()
             opt.step()
             tot += float(loss); nb += 1
@@ -170,7 +187,7 @@ def _read_pair(args):
     return img, lab, {'unknown': int(unk.sum()), 'px': int(lab.size), 'values': unknown_values}
 
 
-def cholec(size=160, per_video_train=110, per_video_eval=70, epochs=12, workers=8):
+def cholec(size=320, per_video_train=460, per_video_eval=120, epochs=60, workers=8):
     from concurrent.futures import ThreadPoolExecutor
     root = '/kaggle/input/datasets/newslab/cholecseg8k'
     vids = sorted([d for d in os.listdir(root) if d.startswith('video')])
@@ -585,13 +602,6 @@ def main():
     q = quantise(cholec_model)
     with open('/kaggle/working/cholec_int8.json', 'w') as f:
         json.dump(q, f)
-    # two held-out frames plus the model's prediction on them, for offline parity checks
-    P = predict(cholec_model, torch.from_numpy(Xte[:2]).permute(0, 3, 1, 2).float().div(255).to(DEV))
-    samp = {'frames_b64': [base64.b64encode(x.tobytes()).decode() for x in Xte[:2]],
-            'gt_b64': [base64.b64encode(y.tobytes()).decode() for y in Yte[:2]],
-            'pred_b64': [base64.b64encode(p.tobytes()).decode() for p in P],
-            'shape': list(Xte[0].shape)}
-    json.dump(samp, open('/kaggle/working/sample_frames.json', 'w'))
     OUT['parity'] = parity_check(cholec_model, Xte)
     json.dump(OUT, open('/kaggle/working/summary.json', 'w'), indent=2)
     print('EXPORT_SIZES', {k: len(json.dumps(v)) for k, v in q.items()} if False else len(json.dumps(q)), flush=True)
@@ -601,9 +611,6 @@ def main():
     print('INT8_JSON_BEGIN', flush=True)
     print(json.dumps(q), flush=True)
     print('INT8_JSON_END', flush=True)
-    print('SAMPLE_JSON_BEGIN', flush=True)
-    print(json.dumps(samp), flush=True)
-    print('SAMPLE_JSON_END', flush=True)
 
 
 # ---------------------------------------------------------------- parity check
@@ -645,8 +652,11 @@ def parity_check(model, Xte, n=4):
     q = quantise(model)
     blob = json.dumps(q)
     wts = {k: _decode_np(v) for k, v in q.items()}
-    x = Xte[:n].astype(np.float32) / 255.0
-    t_pred = predict(model, torch.from_numpy(Xte[:n]).permute(0, 3, 1, 2).float().div(255).to(DEV))
+    # The network is fully convolutional, so parity is measured at 160x160 to keep
+    # the NumPy forward pass inside a few hundred MB of RAM.
+    Xp = np.stack([np.array(Image.fromarray(f).resize((160, 160), Image.BILINEAR)) for f in Xte[:n]])
+    x = Xp.astype(np.float32) / 255.0
+    t_pred = predict(model, torch.from_numpy(Xp).permute(0, 3, 1, 2).float().div(255).to(DEV))
     n_pred = numpy_forward(x, wts)
     per_frame = []
     for i in range(n):
