@@ -104,7 +104,11 @@ about publication has been decided:
 hf download minagayid/robotic-surgery-cholec-unet-int8 cholec_int8.json --local-dir offline/weights
 ```
 
-`offline/verify.py` checks the hash before use. The first attempt at this
+`offline/verify.py` checks the hash before use. That check has been run against
+the published weights in a clean Kaggle container: 720,215 bytes, SHA-256
+matching, 36 tensors, forward pass on a synthetic frame producing a class map,
+exit code 0, with every socket disabled. So the code and the artefact that ship
+together have been exercised together, not only the copy inside the training run. The first attempt at this
 comparison crashed, and the crash is worth recording:
 PyTorch stores convolution weights as (out, in, kh, kw) while the NumPy forward
 pass wants (kh, kw, in, out). With the wrong layout the arrays broadcast silently

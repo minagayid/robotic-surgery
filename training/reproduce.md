@@ -35,3 +35,12 @@ version 9 output as an input and uploads the file to a private Hugging Face repo
 with `hf auth login` using the device-code flow - no token is written into the
 notebook or into any transcript. The repo is
 `minagayid/robotic-surgery-cholec-unet-int8`.
+
+## Checking the offline package
+
+`robotic-surgery-publish-weights` attaches the training notebook's output and
+uploads the weights. `notebook0961e3e996` (`offline-verify-end-to-end-v2`) writes
+`offline/surgical_seg_int8.py` and `offline/verify.py` into a fresh container,
+copies the weights into `weights/`, and runs `verify.py`: hash check, tensor
+count, a forward pass on a synthetic frame with sockets disabled, exit code 0.
+That is the end-to-end check behind the claim that the package works offline.
