@@ -1,0 +1,61 @@
+# Surgical simulation on free, CPU-only hardware
+
+Trial date: 2026-12-16. The question this answers: the project owner has no
+NVIDIA RTX machine and no lab, so which open surgical simulation stacks can
+actually run on free CPU compute, and which of them can be driven by a learned
+policy?
+
+This extends `docs/SIMULATION_PLATFORMS.md`, which recorded the Isaac Sim
+verdict and the MuJoCo two-link demo. The finding there stands: Isaac Sim needs
+an NVIDIA GPU and the free Kaggle T4 image could not initialise its graphics.
+This document covers the open surgical stacks specifically.
+
+## What each stack needs, checked against its own documentation
+
+| Stack | Physics | Rendering | What it needs to run | Runs here? |
+|---|---|---|---|---|
+| **AMBF** (WPI-AIM) | Bullet, C++ | CHAI3D / OpenGL, GLFW | Built with CMake against CHAI3D, Eigen, yaml-cpp; ROS for its full feature set; tested on Ubuntu 16.04/18.04; real-time OpenGL window for the simulator | **No.** Not a pip install, needs a desktop OpenGL context, and its Python client drives the running OpenGL simulator. |
+| **SurRoL** (med-air) | PyBullet | OpenGL / EGL through PyBullet | Python 3.7, a pinned Gym 0.15.6, TensorFlow 1.14 and baselines for its RL runs; the Dev branch adds Taichi for soft bodies. Ships a dVRK PSM URDF at `surrol/assets/psm/psm.urdf` | **Partly.** PyBullet installs and renders on CPU here, but SurRoL's own pinned stack (Gym 0.15.6 + TF 1.14 on Python 3.7) is not something a current Python 3.10 machine can install cleanly, and its baselines are GPU-oriented. |
+| **LapGym** (Scheikl et al., JMLR 2023) | SOFA (FEM soft bodies) | Godot | The SOFA framework compiled from source plus its plugins, and a Godot binary for the visual scenes | **No.** SOFA is a large C++ build with its own dependency chain; not feasible in a CPU container inside a working session. |
+| **Surgical Gym** (2023) | GPU-batched physics | GPU | An NVIDIA GPU with CUDA for both physics and RL | **No.** GPU-only by design. |
+| **PyBullet** (Bullet 3, zlib licence) | Rigid bodies, contacts | TinyRenderer software rasteriser, no GPU | `pip install pybullet`; DIRECT mode needs no display | **Yes.** Verified: a URDF instrument loads, physics steps at 240 Hz, and `getCameraImage` returns frames through TinyRenderer on one CPU core. |
+
+Sources: `github.com/WPI-AIM/ambf` (README), `github.com/med-air/SurRoL`
+(README, `surrol/assets/psm/psm.urdf`), `github.com/ScheiklP/lap_gym` and the
+LapGym JMLR paper, the Surgical Gym paper (arXiv 2310.04676), and the PyBullet
+quickstart guide.
+
+## What was built on the stack that runs
+
+`sim/laparoscopic/` is a self-contained PyBullet environment: a trocar-mounted
+instrument with a remote centre of motion, a two-finger jaw, a 10 mm block, two
+work pads, a scripted expert, a NumPy imitation-learning pipeline, closed-loop
+evaluation, and an MP4 recorder. It needs one dependency, `pybullet`, and no
+GPU.
+
+Measured on one CPU core:
+
+- scripted expert: 20/20 episodes, median 178 control steps (8.9 s of simulated
+  operating), mean placement error 2.08 mm;
+- learned policy (behaviour cloning plus DAgger): 17/20 episodes, median 172
+  steps, mean placement error 2.38 mm, and 15/20 with 0.5 mm observation noise;
+- RCM deviation at the trocar: about 1e-14 mm across every episode.
+
+## Limits of this proof
+
+- One instrument, one rigid block, no tissue, no camera, no wrist, no force
+  feedback. Real peg transfer uses two instruments and a handover.
+- Grasping is a stiff constraint created when the jaws close, not a solved
+  contact problem. Slip inside the jaws is not simulated. Details and the
+  reason are in `sim/laparoscopic/README.md`.
+- A PyBullet rigid-body task is not a surgical model. Success here says the
+  learning loop and the control path work end to end; it says nothing about
+  patient anatomy, tissue behaviour or clinical safety.
+
+## What would need hardware
+
+- Deformable tissue interaction at useful fidelity: LapGym/SOFA on a machine
+  that can compile and run it, or Isaac Sim with RTX access.
+- Camera-based (endoscopic image) policies at scale: GPU training.
+- Anything resembling surgical validity: phantom, ex-vivo and cadaver work, and
+  a quality system, none of which is a compute problem.

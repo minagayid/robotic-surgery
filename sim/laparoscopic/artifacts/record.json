@@ -1,0 +1,11 @@
+[
+  {
+    "policy": "learned",
+    "seed": 500,
+    "frames": 171,
+    "success": true,
+    "steps": 171,
+    "placement_error_mm": 2.022124606606913,
+    "max_rcm_error_mm": 7.757919228897728e-15
+  }
+]

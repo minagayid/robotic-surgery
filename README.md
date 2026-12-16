@@ -113,3 +113,11 @@ access exists) is documented in
 [docs/SIMULATION_PLATFORMS.md](docs/SIMULATION_PLATFORMS.md), with a runnable
 free example in
 [examples/mujoco_two_link_demo.py](examples/mujoco_two_link_demo.py).
+
+## Simulated laparoscopic task
+
+`sim/laparoscopic/` holds a PyBullet block-transfer environment with a
+trocar-mounted instrument, a scripted expert, an imitation-learned policy and
+a recorded run, all on CPU with no GPU. Results and the honest list of what is
+simplified are in `sim/laparoscopic/README.md`; the platform survey behind the
+choice of PyBullet is in `docs/LAPAROSCOPIC_SIM.md`.

@@ -1,3 +1,6 @@
 # Optional physics simulation backend, used by examples/mujoco_two_link_demo.py.
 # Nothing in the package imports it, so CI does not install it.
 mujoco>=3.1
+
+# PyBullet: the laparoscopic transfer environment in sim/laparoscopic.
+pybullet>=3.2

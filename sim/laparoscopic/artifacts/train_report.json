@@ -1,0 +1,63 @@
+{
+  "expert": {
+    "episodes": 24,
+    "success": 24
+  },
+  "stage1_loss": 0.007635975490199422,
+  "rounds": [
+    {
+      "name": "bc",
+      "episodes": 20,
+      "success": 0,
+      "success_rate": 0.0,
+      "median_steps": 350.0,
+      "mean_placement_error_mm": 61.78394561994586,
+      "max_rcm_error_mm": 1.5612511283791264e-14
+    },
+    {
+      "name": "dagger1",
+      "episodes": 20,
+      "success": 8,
+      "success_rate": 0.4,
+      "median_steps": 350.0,
+      "mean_placement_error_mm": 35.66767727969809,
+      "max_rcm_error_mm": 1.5540063044689706e-14
+    },
+    {
+      "name": "dagger2",
+      "episodes": 20,
+      "success": 17,
+      "success_rate": 0.85,
+      "median_steps": 172.0,
+      "mean_placement_error_mm": 2.383173046165278,
+      "max_rcm_error_mm": 9.813077866773594e-15
+    },
+    {
+      "name": "dagger3",
+      "episodes": 20,
+      "success": 0,
+      "success_rate": 0.0,
+      "median_steps": 350.0,
+      "mean_placement_error_mm": 65.60370859712124,
+      "max_rcm_error_mm": 1.5612511283791264e-14
+    }
+  ],
+  "best": {
+    "episodes": 20,
+    "success": 17,
+    "success_rate": 0.85,
+    "median_steps": 172.0,
+    "mean_placement_error_mm": 2.383173046165278,
+    "max_rcm_error_mm": 9.813077866773594e-15
+  },
+  "noise_eval": {
+    "episodes": 20,
+    "success": 15,
+    "success_rate": 0.75,
+    "median_steps": 177.0,
+    "mean_placement_error_mm": 2.5698308568128616,
+    "max_rcm_error_mm": 9.822656275951702e-15
+  },
+  "train_seconds": 41.7,
+  "samples": 20603
+}
