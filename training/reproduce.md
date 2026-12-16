@@ -25,3 +25,13 @@ cd offline
 python test_offline_model.py   # conv vs naive reference, quantisation error, network guard
 python verify.py               # only after the weights file is in place
 ```
+
+## Publishing the weights
+
+The training run writes `cholec_int8.json` as an output file. To put it somewhere
+a person can fetch without a Kaggle account, the notebook
+`robotic-surgery-publish-weights` (Kaggle, CPU only) attaches this notebook's
+version 9 output as an input and uploads the file to a private Hugging Face repo
+with `hf auth login` using the device-code flow - no token is written into the
+notebook or into any transcript. The repo is
+`minagayid/robotic-surgery-cholec-unet-int8`.

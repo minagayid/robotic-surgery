@@ -19,9 +19,29 @@ start-up is not that.
 
 ## Getting the weights
 
-The training run exports `cholec_int8.json` as a notebook output file. Download
-it from the Kaggle version's Output tab and put it at
-`weights/cholec_unet_small_int8.json`.
+The weights live in a **private** Hugging Face repository on Mina's account:
+
+    https://huggingface.co/minagayid/robotic-surgery-cholec-unet-int8
+
+They are private because the training data is CC BY-NC-SA 4.0 and nothing about
+publication has been decided. Anyone with access to that account can fetch them:
+
+```bash
+pip install -U huggingface_hub
+hf download minagayid/robotic-surgery-cholec-unet-int8 cholec_int8.json \
+    --local-dir offline/weights
+mv offline/weights/cholec_int8.json offline/weights/cholec_unet_small_int8.json
+```
+
+Or open the repository page in a browser and download `cholec_int8.json` from the
+file list. Either way, run `python verify.py` afterwards: it checks the hash
+below and refuses anything that is not the artefact the parity figure was
+measured on.
+
+**Licence obligation.** The model is a derivative of CholecSeg8k (CC BY-NC-SA
+4.0): non-commercial use only, share-alike, attribution to CholecSeg8k and
+NEWSLab. Redistributing the weights carries the same terms. The model card in the
+repository states this.
 
 The run prints the SHA-256 and byte size of that exact JSON (the `PARITY` line).
 The values measured on the run of record are:

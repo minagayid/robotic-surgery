@@ -95,7 +95,17 @@ Measured parity on four held-out frames: 95.0%, 95.2%, 95.9%, 95.1% of pixels ge
 the identical class from the torch model and from the int8 NumPy path - mean
 95.32%. The residual is int8 quantisation, not a logic difference.
 
-The first attempt at this comparison crashed, and the crash is worth recording:
+The weights are published in a private Hugging Face repository,
+`minagayid/robotic-surgery-cholec-unet-int8`, with the licence and attribution in
+the model card. Private because the training data is CC BY-NC-SA 4.0 and nothing
+about publication has been decided:
+
+```bash
+hf download minagayid/robotic-surgery-cholec-unet-int8 cholec_int8.json --local-dir offline/weights
+```
+
+`offline/verify.py` checks the hash before use. The first attempt at this
+comparison crashed, and the crash is worth recording:
 PyTorch stores convolution weights as (out, in, kh, kw) while the NumPy forward
 pass wants (kh, kw, in, out). With the wrong layout the arrays broadcast silently
 and the model returns nonsense. The local self-test missed it because it generated
@@ -136,6 +146,52 @@ not be described as such.
 - **Reinforcement learning.** In simulation the arm moves toward a target clearly
   better than random and reaches it in about one episode in thirty. Nothing here
   transfers to a real instrument.
+
+## What would have to be true for this to be usable in an operating theatre
+
+Written plainly, because the distance is the honest part of the story.
+
+**Perception accuracy.** A segmentation model used to inform a surgeon needs to be
+right in the high nineties, not a fifth of the way there. Reaching that needs
+annotated frames in the tens of thousands per procedure, from several hospitals,
+several surgeons and different camera and light setups, with inter-annotator
+agreement measured so the ceiling is known. It needs temporal consistency across
+frames rather than independent per-frame guesses, and calibrated uncertainty so
+the model can say "I do not know" instead of inventing a boundary.
+
+**Data this repository does not have.** Seventeen videos of one operation from one
+training corpus is a demo corpus. Theatre use needs multi-site, multi-device,
+multi-population video under proper consent and ethics approval, plus the
+procedure-specific data the program actually intends to support. It also needs
+the modalities that are missing here entirely: robot joint state, instrument
+kinematics, force and torque, and tissue response. JIGSAWS is the only public set
+with real da Vinci kinematics and it is behind an academic-use declaration, which
+is why the RL half currently trains on a planar toy arm instead.
+
+**A robot.** Nothing in this repository drives hardware. Between this model and an
+instrument there has to be a deterministic motion layer with hard limits, an
+independent safety controller that can stop the arm without asking the learned
+component, verified calibration, instrument identity and life-cycle checks, and a
+takeover path a human can use in under a second. The learned model must sit
+outside the servo loop: it may propose, it may not command.
+
+**Evidence.** Bench and phantom work with a pre-registered protocol, then
+cadaver/ex-vivo, then human factors, then an ethics- and regulator-approved
+clinical investigation. Every one of those stages produces evidence that this
+model would fail today, because it has never been evaluated against a clinical
+endpoint, only against pixel overlap on held-out videos.
+
+**Regulatory and quality.** A quality management system, design controls, software
+life-cycle processes, a device-specific risk file, and clinical evaluation under
+the applicable medical device rules. None of that exists here and none of it is a
+documentation exercise: it changes how the software is built.
+
+**Rough scale.** A research program credible enough to reach a first-in-human
+study is a multi-year effort with a clinical partner, a safety engineering team
+and a data pipeline that runs continuously; a marketed device is a further step
+beyond that. These are planning estimates, not legal advice, and they are the
+reason this document calls the current state a measured baseline rather than a
+prototype.
 
 ## What is out of reach
 
