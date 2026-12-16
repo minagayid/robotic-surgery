@@ -8,6 +8,9 @@ software.
 > Scope: research and simulation only. Nothing here is a certified, clinical
 > or validated surgical system, and every output is a simulation result that a
 > clinician would have to check before it meant anything about a patient.
+>
+> Read [docs/WHAT_THE_SIMULATION_PROVES.md](../../docs/WHAT_THE_SIMULATION_PROVES.md)
+> first: it says in plain language what this proves and what it does not.
 
 ## What runs
 
