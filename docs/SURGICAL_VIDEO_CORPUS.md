@@ -60,11 +60,11 @@ See `docs/DATA_ACCESS_PACKET.md`.
 | AutoLaparo | 21 laparoscopic hysterectomy videos, CUHK | 7 phases | 23.1 h | CC BY-NC-SA 4.0 | request form |
 | CATARACTS | 50 cataract surgery videos, Brest | 19 steps plus tool presence | about 9 h | Creative Commons Attribution | free IEEE DataPort account |
 | HeiChole | 33 laparoscopic cholecystectomy videos | 7 phases framewise, plus actions and skill | not stated | CC BY-NC-SA | Synapse registration |
-| MultiBypass140 | laparoscopic Roux-en-Y gastric bypass, multicentric | phases, steps, adverse events | not stated | CC BY-NC-SA 4.0 | request |
+| MultiBypass140 | laparoscopic Roux-en-Y gastric bypass, multicentric | phases, steps, adverse events | not stated | CC BY-NC-SA 4.0 | direct download from s3.unistra.fr, no form (verified 2026-12-21 in the dataset's own README) |
 | PhaKIR | 13 laparoscopic cholecystectomy videos | 8 phases, instrument keypoints | not stated | CC BY-NC-SA 4.0 | Zenodo request access |
 | EgoSurgery-Phase | real open-surgery video, egocentric head camera | 9 phases | about 15 h | CC BY-NC-SA 4.0 | Google form |
 | m2cai16-workflow | 41 laparoscopic cholecystectomy videos | 8 phases | not stated | not stated on the publisher page | request form |
-| CholecT50 / CholecT45 | 50 / 45 laparoscopic cholecystectomy videos | instrument-verb-target triplets at 1 fps, phase labels included | overlaps Cholec80 | CC BY-NC-SA 4.0 | request |
+| CholecT50 / CholecT45 | 50 / 45 laparoscopic cholecystectomy videos | instrument-verb-target triplets at 1 fps, phase labels included | overlaps Cholec80 | CC BY-NC-SA 4.0 | request form, a Google Form (verified 2026-12-21 in the dataset's own download page) |
 | CholecTrack20 | 20 laparoscopic cholecystectomy videos | phases plus multi-tool tracking | not stated | as CAMMA's other sets | request |
 | Endoscapes | 201 laparoscopic videos | scene segmentation, critical view of safety | not stated | as CAMMA's other sets | request |
 | JIGSAWS | 8 surgeons, suturing / knot tying / needle passing on da Vinci | gesture labels plus real robot kinematics | bench-top | academic-use declaration | request form |
@@ -138,3 +138,26 @@ at all, its bytes were checked against the publisher's own release first: the
 Cholec80 mirror in use carries the canonical annotations and matches the canonical
 archive's frame counts, and the canonical archive is named above so anyone can
 reproduce from the publisher directly.
+
+## What the corpus has no data for at all
+
+Suturing is the honest example, and it is worth stating without softening: this
+project has **no suturing training data of any kind**. Not a small share, not a
+hard class, zero frames and zero labels. The corpora it trains on are
+laparoscopic cholecystectomy (Cholec80, CholecSeg8k) and gastrointestinal
+endoscopy (Kvasir), and neither contains suturing. Cutting appears only as a
+coarse phase (`ClippingCutting`, 7.6 per cent of Cholec80) and never as a
+fine-grained action label.
+
+Two openly licensed sets would close part of that gap, and both stay inside the
+project's rule that data is free and open:
+
+| Corpus | What it adds | Licence | Access without anyone signing |
+|---|---|---|---|
+| CholecT50 | 50 videos, 100.9K frames at 1 fps, annotated as instrument-verb-target triplets (10 verbs, 15 targets, 6 instruments) plus phases. This is the fine-grained interaction labelling the current models have none of: grasp, retract, dissect, coagulate, clip, cut. | CC BY-NC-SA 4.0 | **No.** The dataset's own download page requires a request form (Google Form). Filling it means submitting a name and email and accepting the licence, so it is the owner's decision, not an assistant's. |
+| MultiBypass140 | 140 laparoscopic Roux-en-Y gastric bypass videos from Strasbourg and Bern, 12 phases and 46 steps. Bypass carries suturing as a labelled step, which no corpus currently in use does. | CC BY-NC-SA 4.0 | **Yes.** Direct download from s3.unistra.fr with no form; the licence is accepted by downloading. It has no pixel masks, so it fixes the phase and step side of the gap and not the segmentation side. |
+
+Both licences are non-commercial. Under the project's own rule that means
+research only: nothing derived from either set may sit behind a paid product, a
+subscription or anything offered for sale. That restriction travels with the
+weights and the benchmarks, not just with the download.

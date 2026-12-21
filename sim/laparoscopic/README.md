@@ -37,15 +37,30 @@ trajectory.
 
 ## Measured results
 
-Reproduce with `python3 train_bc.py --episodes 24 --dagger 3 --epochs 100`,
-then `python3 evaluate.py --episodes 20`. Full numbers land in
-`artifacts/train_report.json`.
+Re-measured 2026-12-21 on 20 fresh randomised episodes (seeds 600-619) that no
+checkpoint was selected on. Full numbers land in `artifacts/train_report.json`.
 
 | Policy | Success | Median steps | Mean placement error |
 |---|---|---|---|
 | Scripted expert | 20/20 | 178 | 2.08 mm |
-| Learned (BC + 3 DAgger rounds, best checkpoint) | 17/20 | 172 | 2.38 mm |
-| Learned, with 0.5 mm observation noise | 15/20 | 177 | 2.57 mm |
+| Learned, shipped weights `artifacts/policy_bc.npz` | 16/20 | 174 | 2.31 mm |
+| Same weights, 0.5 mm observation noise | 14/20 | - | 2.34 mm |
+| Same weights, 1.0 mm observation noise | 9/20 | - | 7.79 mm |
+
+**Read the learned row as a property of the shipped weights, not as a
+reproducible training result.** The 17/20 published earlier was measured on the
+same 20 episodes the checkpoint was selected on, and it cannot be regenerated:
+re-running `train_bc.py` with its own defaults on a current machine reaches 8 of
+20 on the fresh episodes and 9 of 20 on the selection ones, and 60 epochs, 48
+demonstrations, a learning rate of 1e-3, noise-augmented training or an
+observation filter each collapse the policy to 0-2 of 20. The full table and
+the flags that reproduce every row are in
+[docs/LAPAROSCOPIC_SIM.md](../../docs/LAPAROSCOPIC_SIM.md#reproducibility-check-2026-12-21).
+To reproduce the numbers above, evaluate the committed weights:
+`python3 evaluate.py --episodes 20 --seed0 600`.
+
+The expert row is the stored run of 2026-12-16 and was not re-measured on
+2026-12-21.
 
 Control steps are 50 ms of simulated time, so a run is about nine seconds of
 operating. The RCM error, the distance from the trocar to the shaft axis, stays

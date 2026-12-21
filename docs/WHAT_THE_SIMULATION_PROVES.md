@@ -17,11 +17,21 @@ Specifically, in simulation:
    carry it 60 mm, set it down inside a marked target, release, withdraw. It
    succeeded in 20 of 20 randomised episodes.
 3. A policy trained only from demonstrations and its own mistakes solves the
-   same task: 17 of 20 episodes, and 15 of 20 when its inputs carry 0.5 mm of
-   noise. It is a small NumPy network, trained on a CPU in under a minute.
-4. The whole thing is reproducible: one dependency (PyBullet), one command to
-   train, one to evaluate, one to record a video, and tests that run without a
-   GPU.
+   same task. The weights shipped in this repository score 16 of 20 on 20 fresh
+   randomised episodes (2.31 mm mean placement error), 14 of 20 with 0.5 mm of
+   observation noise and 9 of 20 with 1.0 mm. It is a small NumPy network,
+   trained on a CPU in under a minute.
+4. The environment, the expert, the evaluation harness and the control path are
+   reproducible: one dependency (PyBullet), one command to evaluate, one to
+   record a video, and tests that run without a GPU. **The learned policy's
+   training is not yet reproducible.** Re-running the shipped training script
+   with its own defaults reaches 8 of 20 on fresh episodes, and small changes
+   to epochs, learning rate or demonstration count collapse it to 0-2 of 20. The
+   17 of 20 quoted in earlier versions of this page was measured on the episodes
+   the checkpoint was selected on and cannot be regenerated. The shipped weights
+   are better than anything the pipeline can retrain today; see the
+   reproducibility table in
+   [LAPAROSCOPIC_SIM.md](LAPAROSCOPIC_SIM.md#reproducibility-check-2026-12-21).
 
 That is a software result. It says the control path, the simulator integration,
 the learning loop and the evaluation harness all work end to end.
@@ -40,7 +50,7 @@ the learning loop and the evaluation harness all work end to end.
 - **The grasp is simplified.** When the jaws close on the block, a stiff
   constraint holds it. Real grasping involves contact, slip and deformation,
   and this does not simulate them.
-- **The numbers are simulator numbers.** 17 of 20 means the policy works in
+- **The numbers are simulator numbers.** 16 of 20 means the policy works in
   this simulator on this task. It does not transfer to a real instrument, a
   real camera, or a different task without new work and new measurement.
 
