@@ -1,0 +1,604 @@
+{
+  "schema_version": 1,
+  "procedure_id": "general_lap_chole",
+  "name": "Laparoscopic cholecystectomy (simulated)",
+  "specialty": "general",
+  "species": "human",
+  "anatomy": "hepatobiliary",
+  "intended_use": "Simulated four-port laparoscopic cholecystectomy used to exercise the full software path: pre-operative checks, access, critical-view exposure, Calot dissection, clip-and-cut, detachment, retrieval, accounting, and closure.",
+  "autonomy_ceiling": "S2",
+  "limits": {
+    "max_tip_force_n": 12.0,
+    "max_energy_w": 60.0,
+    "max_rpm": 0.0,
+    "max_speed_mps": 0.03
+  },
+  "instruments": [
+    "camera_30_10",
+    "grasper_maryland_5",
+    "hook_mono_5",
+    "clip_applier_10",
+    "scissors_mono_5",
+    "specimen_bag_12",
+    "suction_irrigation_5"
+  ],
+  "fixtures": [
+    {
+      "type": "sphere",
+      "id": "common_bile_duct",
+      "center": [
+        0.222,
+        0.038,
+        0.0
+      ],
+      "radius_m": 0.005
+    },
+    {
+      "type": "plane",
+      "id": "abdominal_wall",
+      "point": [
+        0.12,
+        0.0,
+        0.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "phases": [
+    {
+      "id": "preop",
+      "title": "Pre-operative checks and briefing",
+      "allowed_instruments": [],
+      "required_interlocks": [
+        "consent_verified",
+        "site_marked",
+        "team_brief",
+        "anesthesia_ack",
+        "vte_prophylaxis",
+        "antibiotic_prophylaxis",
+        "counts_baseline"
+      ],
+      "steps": [
+        {
+          "id": "check_consent",
+          "title": "Verify consent and procedure matching",
+          "kind": "check",
+          "check": "consent_verified",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_site",
+          "title": "Verify site marking",
+          "kind": "check",
+          "check": "site_marked",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_team_brief",
+          "title": "Team brief and conversion plan",
+          "kind": "check",
+          "check": "team_brief",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_anesthesia",
+          "title": "Anesthesia readiness acknowledged",
+          "kind": "check",
+          "check": "anesthesia_ack",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_vte",
+          "title": "VTE prophylaxis given",
+          "kind": "check",
+          "check": "vte_prophylaxis",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_antibiotics",
+          "title": "Antibiotic prophylaxis given",
+          "kind": "check",
+          "check": "antibiotic_prophylaxis",
+          "autonomy": "S1"
+        },
+        {
+          "id": "baseline_counts",
+          "title": "Baseline instrument and sponge count",
+          "kind": "check",
+          "check": "counts_baseline",
+          "autonomy": "S1"
+        },
+        {
+          "id": "surgical_pause",
+          "title": "Surgical pause confirmed by the operating surgeon",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "title": "Access and camera insertion",
+      "allowed_instruments": [
+        "camera_30_10",
+        "grasper_maryland_5"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack",
+        "sterile_field"
+      ],
+      "steps": [
+        {
+          "id": "insert_camera",
+          "title": "Advance the endoscope through the umbilical port",
+          "kind": "move",
+          "instrument": "camera_30_10",
+          "target": [
+            0.16,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 4.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "survey_abdomen",
+          "title": "Survey the abdomen for entry injury",
+          "kind": "move",
+          "instrument": "camera_30_10",
+          "target": [
+            0.19,
+            0.012,
+            0.008
+          ],
+          "force_limit_n": 4.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "entry_confirmed",
+          "title": "Surgeon confirms safe intraperitoneal entry",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "exposure",
+      "title": "Exposure of the hepatobiliary triangle",
+      "allowed_instruments": [
+        "camera_30_10",
+        "grasper_maryland_5"
+      ],
+      "required_interlocks": [
+        "sterile_field"
+      ],
+      "steps": [
+        {
+          "id": "grasp_fundus",
+          "title": "Grasp the gallbladder fundus and retract cephalad",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.212,
+            0.03,
+            0.02
+          ],
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "retract_infundibulum",
+          "title": "Retract the infundibulum to open the triangle",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.216,
+            0.038,
+            0.022
+          ],
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "critical_view",
+          "title": "Surgeon confirms the critical view of safety",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "dissection",
+      "title": "Dissection of Calot's triangle",
+      "allowed_instruments": [
+        "hook_mono_5",
+        "suction_irrigation_5",
+        "camera_30_10"
+      ],
+      "required_interlocks": [
+        "sterile_field"
+      ],
+      "steps": [
+        {
+          "id": "dissect_posterior",
+          "title": "Dissect the posterior leaflet",
+          "kind": "move",
+          "instrument": "hook_mono_5",
+          "target": [
+            0.218,
+            0.033,
+            0.006
+          ],
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "cauterise_posterior",
+          "title": "Monopolar dissection of the posterior leaflet",
+          "kind": "energy",
+          "instrument": "hook_mono_5",
+          "energy_w": 30.0,
+          "duration_s": 0.8,
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "dissect_anterior",
+          "title": "Dissect the anterior leaflet",
+          "kind": "move",
+          "instrument": "hook_mono_5",
+          "target": [
+            0.221,
+            0.03,
+            0.002
+          ],
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "cauterise_anterior",
+          "title": "Monopolar dissection of the anterior leaflet",
+          "kind": "energy",
+          "instrument": "hook_mono_5",
+          "energy_w": 30.0,
+          "duration_s": 0.8,
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "verify_trocar",
+          "title": "Confirm the shaft still passes through the trocar",
+          "kind": "verify",
+          "expected": {
+            "rcm_error_mm": 0.0,
+            "rcm_error_mm_tolerance": 0.01
+          },
+          "autonomy": "S1"
+        },
+        {
+          "id": "anatomy_identified",
+          "title": "Surgeon confirms duct and artery identification",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "clip_and_cut",
+      "title": "Clipping and division of the cystic duct and artery",
+      "allowed_instruments": [
+        "clip_applier_10",
+        "scissors_mono_5",
+        "camera_30_10"
+      ],
+      "required_interlocks": [
+        "sterile_field"
+      ],
+      "steps": [
+        {
+          "id": "clip_duct_proximal",
+          "title": "Apply the proximal clip to the cystic duct",
+          "kind": "move",
+          "instrument": "clip_applier_10",
+          "target": [
+            0.215,
+            0.028,
+            0.004
+          ],
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "fire_clip_proximal",
+          "title": "Fire the proximal clip",
+          "kind": "dwell",
+          "instrument": "clip_applier_10",
+          "duration_s": 0.4,
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "clip_artery",
+          "title": "Apply clips to the cystic artery",
+          "kind": "move",
+          "instrument": "clip_applier_10",
+          "target": [
+            0.212,
+            0.031,
+            -0.004
+          ],
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "fire_clip_artery",
+          "title": "Fire the arterial clip",
+          "kind": "dwell",
+          "instrument": "clip_applier_10",
+          "duration_s": 0.4,
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "position_scissors",
+          "title": "Position scissors between clips",
+          "kind": "move",
+          "instrument": "scissors_mono_5",
+          "target": [
+            0.216,
+            0.029,
+            0.0
+          ],
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "divide_duct",
+          "title": "Divide the cystic duct with monopolar energy",
+          "kind": "energy",
+          "instrument": "scissors_mono_5",
+          "energy_w": 40.0,
+          "duration_s": 0.6,
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "verify_haemostasis",
+          "title": "Confirm haemostasis before proceeding",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "detachment",
+      "title": "Detachment of the gallbladder from the liver bed",
+      "allowed_instruments": [
+        "hook_mono_5",
+        "grasper_maryland_5",
+        "camera_30_10"
+      ],
+      "required_interlocks": [
+        "sterile_field"
+      ],
+      "steps": [
+        {
+          "id": "regrasp_gallbladder",
+          "title": "Regrasp the gallbladder for traction",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.223,
+            0.006,
+            0.01
+          ],
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "dissect_liver_bed_1",
+          "title": "Dissect the lateral attachments",
+          "kind": "move",
+          "instrument": "hook_mono_5",
+          "target": [
+            0.226,
+            0.014,
+            0.006
+          ],
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "cauterise_liver_bed_1",
+          "title": "Cauterise the liver bed",
+          "kind": "energy",
+          "instrument": "hook_mono_5",
+          "energy_w": 35.0,
+          "duration_s": 0.8,
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "dissect_liver_bed_2",
+          "title": "Complete the detachment",
+          "kind": "move",
+          "instrument": "hook_mono_5",
+          "target": [
+            0.228,
+            0.022,
+            0.002
+          ],
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "cauterise_liver_bed_2",
+          "title": "Cauterise the remaining attachments",
+          "kind": "energy",
+          "instrument": "hook_mono_5",
+          "energy_w": 35.0,
+          "duration_s": 0.8,
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "specimen_free",
+          "title": "Surgeon confirms the gallbladder is free",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "retrieval",
+      "title": "Specimen retrieval",
+      "allowed_instruments": [
+        "specimen_bag_12",
+        "camera_30_10"
+      ],
+      "required_interlocks": [
+        "sterile_field"
+      ],
+      "steps": [
+        {
+          "id": "introduce_bag",
+          "title": "Introduce the retrieval bag",
+          "kind": "move",
+          "instrument": "specimen_bag_12",
+          "target": [
+            0.19,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "capture_specimen",
+          "title": "Capture the specimen in the bag",
+          "kind": "dwell",
+          "instrument": "specimen_bag_12",
+          "duration_s": 0.6,
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_bag",
+          "title": "Withdraw the bag to the port",
+          "kind": "retract",
+          "instrument": "specimen_bag_12",
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        }
+      ]
+    },
+    {
+      "id": "closure",
+      "title": "Accounting, desufflation, and closure",
+      "allowed_instruments": [
+        "camera_30_10",
+        "grasper_maryland_5",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "sterile_field"
+      ],
+      "steps": [
+        {
+          "id": "irrigate",
+          "title": "Irrigate and aspirate the subhepatic space",
+          "kind": "move",
+          "instrument": "suction_irrigation_5",
+          "target": [
+            0.215,
+            0.02,
+            0.005
+          ],
+          "force_limit_n": 4.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "final_count",
+          "title": "Final instrument and sponge count",
+          "kind": "count",
+          "autonomy": "S1"
+        },
+        {
+          "id": "withdraw_camera",
+          "title": "Withdraw the endoscope under direct vision",
+          "kind": "retract",
+          "instrument": "camera_30_10",
+          "force_limit_n": 3.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "case_closed",
+          "title": "Procedure complete and handoff recorded",
+          "kind": "complete",
+          "autonomy": "S1"
+        }
+      ]
+    }
+  ],
+  "tissue": [
+    {
+      "name": "liver",
+      "center": [
+        0.245,
+        -0.03,
+        0.02
+      ],
+      "radius_m": 0.035,
+      "stiffness_n_per_m": 300.0,
+      "kind": "organ"
+    },
+    {
+      "name": "gallbladder",
+      "center": [
+        0.225,
+        0.01,
+        0.005
+      ],
+      "radius_m": 0.014,
+      "stiffness_n_per_m": 250.0,
+      "kind": "organ"
+    },
+    {
+      "name": "cystic_duct",
+      "center": [
+        0.215,
+        0.028,
+        0.004
+      ],
+      "radius_m": 0.0035,
+      "stiffness_n_per_m": 600.0,
+      "kind": "duct"
+    },
+    {
+      "name": "cystic_artery",
+      "center": [
+        0.212,
+        0.031,
+        -0.004
+      ],
+      "radius_m": 0.0025,
+      "stiffness_n_per_m": 900.0,
+      "kind": "vessel"
+    },
+    {
+      "name": "abdominal_wall",
+      "center": [
+        0.1,
+        0.0,
+        0.0
+      ],
+      "radius_m": 0.02,
+      "stiffness_n_per_m": 700.0,
+      "kind": "wall"
+    }
+  ]
+}

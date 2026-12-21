@@ -1,0 +1,389 @@
+{
+  "schema_version": 1,
+  "procedure_id": "dental_implant",
+  "name": "Guided single-tooth implant osteotomy and placement (simulated)",
+  "specialty": "dental",
+  "species": "human",
+  "anatomy": "mandibular posterior segment",
+  "intended_use": "Simulated guided implant workflow: registration, sequential osteotomy with depth and torque limits, implant placement, torque verification, and accounting.",
+  "autonomy_ceiling": "S2",
+  "limits": {
+    "max_tip_force_n": 20.0,
+    "max_energy_w": 0.0,
+    "max_rpm": 1200.0,
+    "max_speed_mps": 0.006
+  },
+  "instruments": [
+    "elevator_dental",
+    "drill_pilot_2",
+    "drill_twist_28",
+    "drill_twist_32",
+    "drill_twist_35",
+    "implant_carrier",
+    "suction_irrigation_5"
+  ],
+  "fixtures": [
+    {
+      "type": "sphere",
+      "id": "inferior_alveolar_nerve",
+      "center": [
+        0.128,
+        0.0,
+        -0.014
+      ],
+      "radius_m": 0.003
+    },
+    {
+      "type": "sphere",
+      "id": "adjacent_root",
+      "center": [
+        0.112,
+        0.007,
+        0.0
+      ],
+      "radius_m": 0.003
+    }
+  ],
+  "tissue": [
+    {
+      "name": "mandible",
+      "center": [
+        0.135,
+        0.0,
+        0.0
+      ],
+      "radius_m": 0.02,
+      "stiffness_n_per_m": 600.0,
+      "kind": "bone"
+    },
+    {
+      "name": "inferior_alveolar_nerve",
+      "center": [
+        0.128,
+        0.0,
+        -0.014
+      ],
+      "radius_m": 0.0025,
+      "stiffness_n_per_m": 3000.0,
+      "kind": "nerve"
+    },
+    {
+      "name": "adjacent_root",
+      "center": [
+        0.112,
+        0.007,
+        0.0
+      ],
+      "radius_m": 0.003,
+      "stiffness_n_per_m": 2000.0,
+      "kind": "tooth"
+    },
+    {
+      "name": "gingiva",
+      "center": [
+        0.098,
+        0.0,
+        0.0
+      ],
+      "radius_m": 0.006,
+      "stiffness_n_per_m": 150.0,
+      "kind": "soft_tissue"
+    }
+  ],
+  "phases": [
+    {
+      "id": "preop",
+      "title": "Pre-operative checks and guided-plan review",
+      "allowed_instruments": [],
+      "required_interlocks": [
+        "consent_verified",
+        "site_marked",
+        "team_brief",
+        "imaging_registered",
+        "counts_baseline"
+      ],
+      "steps": [
+        {
+          "id": "check_consent",
+          "title": "Verify consent and tooth site",
+          "kind": "check",
+          "check": "consent_verified",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_site",
+          "title": "Verify site marking matches the plan",
+          "kind": "check",
+          "check": "site_marked",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_imaging",
+          "title": "Verify CBCT registration",
+          "kind": "check",
+          "check": "imaging_registered",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_brief",
+          "title": "Team brief and drill sequence review",
+          "kind": "check",
+          "check": "team_brief",
+          "autonomy": "S1"
+        },
+        {
+          "id": "baseline_count",
+          "title": "Baseline bur and component count",
+          "kind": "check",
+          "check": "counts_baseline",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "registration",
+      "title": "Guide seating and registration check",
+      "allowed_instruments": [
+        "elevator_dental",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "imaging_registered",
+        "guide_seated"
+      ],
+      "steps": [
+        {
+          "id": "expose_site",
+          "title": "Reflect the flap at the planned site",
+          "kind": "move",
+          "instrument": "elevator_dental",
+          "target": [
+            0.098,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "verify_registration",
+          "title": "Confirm the guide is seated on the planned site",
+          "kind": "check",
+          "check": "guide_seated",
+          "autonomy": "S1"
+        },
+        {
+          "id": "guide_confirmed",
+          "title": "Clinician confirms guided position",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "osteotomy",
+      "title": "Sequential osteotomy",
+      "allowed_instruments": [
+        "drill_pilot_2",
+        "drill_twist_28",
+        "drill_twist_32",
+        "drill_twist_35",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "guide_seated"
+      ],
+      "steps": [
+        {
+          "id": "pilot_entry",
+          "title": "Position the 2.0 mm pilot drill",
+          "kind": "move",
+          "instrument": "drill_pilot_2",
+          "target": [
+            0.1,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "pilot_drill",
+          "title": "Pilot osteotomy to 8 mm",
+          "kind": "drill",
+          "instrument": "drill_pilot_2",
+          "rpm": 800.0,
+          "force_limit_n": 12.0,
+          "expected": {
+            "depth_from_rcm_mm": 108.0
+          },
+          "autonomy": "S2"
+        },
+        {
+          "id": "verify_pilot",
+          "title": "Verify pilot depth",
+          "kind": "verify",
+          "expected": {
+            "tip_x_mm": 108.0,
+            "tip_x_mm_tolerance": 2.0,
+            "rcm_error_mm": 0.0,
+            "rcm_error_mm_tolerance": 0.01
+          },
+          "autonomy": "S1"
+        },
+        {
+          "id": "drill_28",
+          "title": "2.8 mm twist drill to 10 mm",
+          "kind": "drill",
+          "instrument": "drill_twist_28",
+          "rpm": 700.0,
+          "force_limit_n": 14.0,
+          "expected": {
+            "depth_from_rcm_mm": 118.0
+          },
+          "autonomy": "S2"
+        },
+        {
+          "id": "drill_32",
+          "title": "3.2 mm twist drill to 10 mm",
+          "kind": "drill",
+          "instrument": "drill_twist_32",
+          "rpm": 600.0,
+          "force_limit_n": 16.0,
+          "expected": {
+            "depth_from_rcm_mm": 118.0
+          },
+          "autonomy": "S2"
+        },
+        {
+          "id": "drill_35",
+          "title": "3.5 mm twist drill to 10 mm",
+          "kind": "drill",
+          "instrument": "drill_twist_35",
+          "rpm": 500.0,
+          "force_limit_n": 18.0,
+          "expected": {
+            "depth_from_rcm_mm": 118.0
+          },
+          "autonomy": "S2"
+        },
+        {
+          "id": "verify_depth",
+          "title": "Verify final osteotomy depth",
+          "kind": "verify",
+          "expected": {
+            "tip_x_mm": 118.0,
+            "tip_x_mm_tolerance": 2.5,
+            "rcm_error_mm": 0.0,
+            "rcm_error_mm_tolerance": 0.01
+          },
+          "autonomy": "S1"
+        },
+        {
+          "id": "depth_confirmed",
+          "title": "Clinician confirms depth and trajectory",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "placement",
+      "title": "Implant placement",
+      "allowed_instruments": [
+        "implant_carrier",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "guide_seated"
+      ],
+      "steps": [
+        {
+          "id": "position_carrier",
+          "title": "Position the implant carrier",
+          "kind": "move",
+          "instrument": "implant_carrier",
+          "target": [
+            0.118,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 15.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "insert_implant",
+          "title": "Insert the implant at controlled torque",
+          "kind": "dwell",
+          "instrument": "implant_carrier",
+          "duration_s": 1.5,
+          "force_limit_n": 15.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "verify_torque",
+          "title": "Verify insertion torque and position",
+          "kind": "verify",
+          "expected": {
+            "force_n_tolerance": 15.0,
+            "rcm_error_mm": 0.0,
+            "rcm_error_mm_tolerance": 0.01
+          },
+          "autonomy": "S1"
+        },
+        {
+          "id": "placement_confirmed",
+          "title": "Clinician confirms implant position",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "closure",
+      "title": "Closure and accounting",
+      "allowed_instruments": [
+        "suction_irrigation_5",
+        "elevator_dental"
+      ],
+      "required_interlocks": [
+        "guide_seated"
+      ],
+      "steps": [
+        {
+          "id": "irrigate",
+          "title": "Irrigate the site",
+          "kind": "move",
+          "instrument": "suction_irrigation_5",
+          "target": [
+            0.098,
+            0.002,
+            0.002
+          ],
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "final_count",
+          "title": "Final bur and component count",
+          "kind": "count",
+          "autonomy": "S1"
+        },
+        {
+          "id": "retract",
+          "title": "Withdraw the instrument",
+          "kind": "retract",
+          "instrument": "suction_irrigation_5",
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "case_closed",
+          "title": "Procedure complete and handoff recorded",
+          "kind": "complete",
+          "autonomy": "S1"
+        }
+      ]
+    }
+  ]
+}

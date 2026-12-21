@@ -41,7 +41,86 @@ def main(argv: list[str] | None = None) -> int:
     learning = subparsers.add_parser("learning", help="run the offline data and learning pipeline")
     learning.add_argument("learning_args", nargs=argparse.REMAINDER)
 
+    procedures = subparsers.add_parser("procedures", help="list the procedure packs")
+    procedures.add_argument("--json", action="store_true", help="emit compact JSON")
+
+    case = subparsers.add_parser("case", help="run one complete simulated surgical case")
+    case.add_argument("--procedure", default="general_lap_chole", help="procedure id (see `procedures`)")
+    case.add_argument("--journal", type=Path, default=None, help="journal path")
+    case.add_argument("--render", type=Path, default=None, help="write a PNG plan view of the case")
+    case.add_argument("--json", action="store_true", help="emit compact JSON")
+
+    verify = subparsers.add_parser("verify", help="run the fault, soak, replay, and procedure suite")
+    verify.add_argument("--soak-minutes", type=float, default=5.0)
+    verify.add_argument("--out", type=Path, default=None, help="write the full report JSON here")
+    verify.add_argument("--json", action="store_true", help="emit compact JSON")
+
+    console = subparsers.add_parser("console", help="serve the surgeon console dashboard")
+    console.add_argument("--host", default="127.0.0.1")
+    console.add_argument("--port", type=int, default=8765)
+    console.add_argument("--procedure", default=None, help="start this procedure immediately")
+
+    robot = subparsers.add_parser("robot", help="describe a patient-side manipulator model")
+    robot.add_argument("--specialty", default="general", choices=("general", "dental", "veterinary"))
+    robot.add_argument("--json", action="store_true", help="emit compact JSON")
+
+    protocol = subparsers.add_parser("protocol-demo", help="round-trip a command frame through the wire codec")
+    protocol.add_argument("--json", action="store_true", help="emit compact JSON")
+
     args = parser.parse_args(argv)
+    if args.command == "procedures":
+        from .surgical.procedure.registry import available_procedures
+
+        print(json.dumps(available_procedures(), separators=(",", ":") if args.json else None, indent=None if args.json else 2))
+        return 0
+    if args.command == "case":
+        from .surgical.render import render_case
+        from .surgical.session import SurgicalSession
+
+        session = SurgicalSession.start(args.procedure, journal_path=args.journal, case_id=args.procedure)
+        report = session.run()
+        if args.render is not None:
+            render_case(session, args.render)
+        payload = report.to_dict()
+        payload["journal"] = str(session.journal.path)
+        payload["render"] = str(args.render) if args.render else None
+        print(json.dumps(payload, separators=(",", ":") if args.json else None, indent=None if args.json else 2))
+        return 0
+    if args.command == "verify":
+        from .surgical.verification import run_verification, summarize
+
+        report = run_verification(soak_minutes=args.soak_minutes, output=args.out)
+        if args.json:
+            print(json.dumps(report.to_dict(), separators=(",", ":")))
+        else:
+            print(summarize(report))
+            print(json.dumps(report.to_dict()["soak"], indent=2))
+        return 0 if report.passed else 1
+    if args.command == "console":
+        from .surgical.console import ConsoleServer
+
+        server = ConsoleServer(host=args.host, port=args.port)
+        print(f"console on http://{args.host}:{args.port}/ (simulated patient; Ctrl-C to stop)")
+        try:
+            server.serve_forever(args.procedure)
+        except KeyboardInterrupt:
+            server.shutdown()
+        return 0
+    if args.command == "robot":
+        from .surgical.robot import robot_for_specialty
+
+        print(json.dumps(robot_for_specialty(args.specialty).to_dict(), separators=(",", ":") if args.json else None, indent=None if args.json else 2))
+        return 0
+    if args.command == "protocol-demo":
+        from .surgical.hal import FrameCodec, LoopbackLink
+
+        codec = FrameCodec()
+        link = LoopbackLink()
+        raw = codec.encode_command(1, (0.0, 0.0, 0.2, 0.0, 0.0, 0.0, 0.6), 0.01, 5.0)
+        link.write(raw)
+        joints, duration_s, force_limit_n = codec.decode_command(codec.decode(link.read(len(raw))))
+        print(json.dumps({"frame_bytes": len(raw), "joints": list(joints), "duration_s": duration_s, "force_limit_n": force_limit_n}, separators=(",", ":") if args.json else None, indent=None if args.json else 2))
+        return 0
     if args.command == "learning":
         from .learning_pipeline.cli import main as learning_main
 

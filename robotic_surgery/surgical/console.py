@@ -1,0 +1,266 @@
+"""Surgeon-console web dashboard for a simulated case.
+
+A small standard-library HTTP server with a JSON API and one HTML page. It shows
+the live phase, the instrument on the field, the force against its limit, the
+supervisor's decision counts, the event stream, and a plan view of the work
+envelope. It is a development console, not a certified user interface: a real
+console needs IEC 62366 usability engineering, alarm management, and a validated
+display chain.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from .procedure.registry import available_procedures
+from .session import SurgicalSession
+
+
+@dataclass
+class ConsoleState:
+    session: SurgicalSession | None = None
+    thread: threading.Thread | None = None
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    last_report: dict[str, Any] | None = None
+    error: str | None = None
+
+    def start(self, procedure_id: str) -> bool:
+        with self.lock:
+            if self.thread is not None and self.thread.is_alive():
+                return False
+            session = SurgicalSession.start(procedure_id, memory_journal=True, case_id=f"console-{procedure_id}")
+            self.session = session
+            self.last_report = None
+            self.error = None
+
+            def run() -> None:
+                try:
+                    self.last_report = session.run().to_dict()
+                except Exception as exc:  # pragma: no cover - defensive, surfaced to the page
+                    self.error = f"{type(exc).__name__}: {exc}"
+
+            self.thread = threading.Thread(target=run, daemon=True, name="surgical-case")
+            self.thread.start()
+            return True
+
+    def snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            session = self.session
+            if session is None:
+                return {"running": False, "procedures": available_procedures()}
+            summary = dict(session.supervisor.summary())
+            events = session.journal.records[-60:] if hasattr(session.journal, "records") else []
+            return {
+                "running": bool(self.thread and self.thread.is_alive()),
+                "procedure": session.pack.procedure_id,
+                "name": session.pack.name,
+                "specialty": session.pack.specialty,
+                "species": session.pack.species,
+                "phases": [phase.phase_id for phase in session.pack.phases],
+                "phase": summary.get("phase"),
+                "force_n": round(session.patient.contact_force(), 3),
+                "force_limit_n": session.pack.max_tip_force_n,
+                "tip": [round(value, 5) for value in session.patient.tip()],
+                "joints": [round(value, 4) for value in session.patient.joints],
+                "bodies": [body.to_dict() for body in session.patient.bodies],
+                "fixtures": [
+                    {"id": fixture.fixture_id, "center": list(fixture.center), "radius_m": fixture.radius_m}
+                    for fixture in getattr(session.supervisor.fixtures, "fixtures", ())
+                    if hasattr(fixture, "center") and hasattr(fixture, "radius_m")
+                ],
+                "path": [[round(v, 5) for v in record.tip] for record in session.patient.history[-400:]],
+                "supervisor": summary,
+                "instruments": session.instruments.snapshot(),
+                "events": events,
+                "report": self.last_report,
+                "error": self.error,
+                "procedures": available_procedures(),
+            }
+
+    def emergency_stop(self) -> None:
+        with self.lock:
+            if self.session is not None:
+                self.session.patient.trigger_estop()
+
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Surgical console (simulated)</title>
+<style>
+:root{--bg:#0b0e14;--panel:#151a24;--line:#232b3a;--text:#dde5f0;--dim:#8b97a8;--ok:#3ddc97;--warn:#ffc857;--bad:#ff5c5c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 ui-monospace,Menlo,Consolas,monospace}
+header{display:flex;gap:16px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line)}
+h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.02em}
+main{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;padding:14px 18px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px}
+canvas{width:100%;height:300px;display:block;background:#0f131b;border-radius:6px}
+.row{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dashed #1e2532}
+.row:last-child{border-bottom:0}
+.value{color:var(--text)}.dim{color:var(--dim)}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px}
+.ok{background:#123326;color:var(--ok)}.warn{background:#332a12;color:var(--warn)}.bad{background:#33161a;color:var(--bad)}
+select,button{background:#0f131b;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit}
+button{cursor:pointer}button:hover{border-color:#3a4a63}
+pre{max-height:220px;overflow:auto;margin:0;font-size:12px;color:var(--dim)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+</style></head><body>
+<header>
+  <h1>Robotic surgery console &middot; simulated patient</h1>
+  <select id="procedure"></select>
+  <button id="run">Run case</button>
+  <button id="estop" style="border-color:#5c2a2a;color:#ff9a9a">Emergency stop</button>
+  <span id="status" class="badge ok">idle</span>
+</header>
+<main>
+  <section class="panel">
+    <h2>Plan view (depth vs lateral offset)</h2>
+    <canvas id="scene" width="760" height="300"></canvas>
+    <div class="grid2" style="margin-top:10px">
+      <div><h2>Case</h2><div id="case"></div></div>
+      <div><h2>Force</h2><div id="force"></div></div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Supervisor</h2><div id="supervisor"></div>
+    <h2 style="margin-top:12px">Instruments</h2><div id="instruments"></div>
+  </section>
+  <section class="panel" style="grid-column:1/3">
+    <h2>Event stream</h2><pre id="events"></pre>
+  </section>
+</main>
+<script>
+const state = {snapshot:null};
+function el(id){return document.getElementById(id)}
+function row(k,v){return `<div class="row"><span class="dim">${k}</span><span class="value">${v}</span></div>`}
+async function loadProcedures(){
+  const data = await (await fetch('/api/state')).json();
+  const select = el('procedure');
+  if(select.options.length === 0){
+    for(const p of data.procedures){ const o=document.createElement('option'); o.value=p.procedure_id; o.textContent=`${p.procedure_id} (${p.specialty})`; select.appendChild(o);} }
+  if(data.procedure){ select.value = data.procedure; }
+}
+function draw(s){
+  const c = el('scene'), ctx = c.getContext('2d');
+  ctx.clearRect(0,0,c.width,c.height);
+  if(!s.bodies){return}
+  const pts = s.bodies.map(b=>b.center).concat(s.path||[], [s.tip||[0,0,0]]);
+  const xs = pts.map(p=>p[0]), ys = pts.map(p=>p[1]);
+  const x0=Math.min(...xs)-0.01, x1=Math.max(...xs)+0.01, y0=Math.min(...ys)-0.01, y1=Math.max(...ys)+0.01;
+  const scale = Math.min((c.width-40)/(x1-x0), (c.height-40)/(y1-y0));
+  const ox = 20 + ((c.width-40) - (x1-x0)*scale)/2;
+  const oy = 20 + ((c.height-40) - (y1-y0)*scale)/2;
+  const sx = v => ox + (v-x0)*scale;
+  const sy = v => c.height - oy - (v-y0)*scale;
+  ctx.strokeStyle='#232b3a'; ctx.strokeRect(1,1,c.width-2,c.height-2);
+  for(const b of s.bodies){
+    ctx.beginPath(); ctx.fillStyle = b.kind==='nerve'?'#e6d25a':(b.kind==='bone'?'#ded8c8':'#b04a4a');
+    const r = Math.max(3, b.radius_m*scale);
+    ctx.arc(sx(b.center[0]), sy(b.center[1]), r, 0, Math.PI*2); ctx.fill();
+  }
+  for(const f of s.fixtures||[]){
+    ctx.beginPath(); ctx.strokeStyle='#eb4646'; ctx.lineWidth=2;
+    const r = Math.max(4, f.radius_m*scale);
+    ctx.arc(sx(f.center[0]), sy(f.center[1]), r, 0, Math.PI*2); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.strokeStyle='#50dceb'; ctx.lineWidth=2;
+  (s.path||[]).forEach((p,i)=>{ const x=sx(p[0]), y=sy(p[1]); i?ctx.lineTo(x,y):ctx.moveTo(x,y); }); ctx.stroke();
+  if(s.tip){ ctx.beginPath(); ctx.fillStyle='#ffffff'; ctx.arc(sx(s.tip[0]), sy(s.tip[1]), 5, 0, Math.PI*2); ctx.fill(); }
+}
+function render(s){
+  const badge = el('status');
+  badge.textContent = s.running ? 'running' : (s.report ? s.report.status : 'idle');
+  badge.className = 'badge ' + (s.running ? 'warn' : (s.report && s.report.status==='completed' ? 'ok':'bad'));
+  el('case').innerHTML = row('procedure', s.procedure||'-') + row('phase', s.phase||'-') +
+    row('species', s.species||'-') + row('tip x/y/z mm', s.tip? s.tip.map(v=>(v*1000).toFixed(1)).join(' / ') : '-') +
+    row('steps done', s.report ? s.report.steps_completed.length : (s.events||[]).filter(e=>e.type==='step_completed').length);
+  const f = s.force_n||0, lim = s.force_limit_n||1;
+  el('force').innerHTML = row('measured', f.toFixed(2)+' N') + row('limit', lim.toFixed(1)+' N') +
+    row('margin', ((1-f/lim)*100).toFixed(0)+'%') + `<div style="margin-top:6px;height:8px;background:#1d2431;border-radius:4px"><div style="height:8px;border-radius:4px;width:${Math.min(100,f/lim*100)}%;background:${f/lim>0.8?'#ff5c5c':'#3ddc97'}"></div></div>`;
+  const sup = s.supervisor||{};
+  el('supervisor').innerHTML = row('decisions', sup.decisions||0) + row('approved', (sup.statuses||{}).approved||0) +
+    row('rejected', (sup.statuses||{}).rejected||0) + row('e-stop', sup.estop_latched?'latched':'clear') +
+    row('autonomy ceiling', sup.autonomy_ceiling||'-');
+  const inst = s.instruments||{field:{}};
+  el('instruments').innerHTML = Object.values(inst.field||{}).map(i=>row(i.instrument_id, `${i.uses}/${i.uses+i.remaining_uses} uses`)).join('') || '<span class="dim">none on field</span>';
+  el('events').textContent = (s.events||[]).slice(-14).map(e=>`${String(e.time_ns||0).padStart(12)} ${e.type} ${e.step_id||e.phase_id||''}`).join('\\n');
+  draw(s);
+}
+async function tick(){ try{ const s = await (await fetch('/api/state')).json(); state.snapshot=s; render(s);}catch(e){} }
+el('run').onclick = async () => { await fetch('/api/run', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({procedure_id: el('procedure').value})}); tick(); };
+el('estop').onclick = async () => { await fetch('/api/estop', {method:'POST'}); tick(); };
+loadProcedures().then(tick); setInterval(tick, 700);
+</script></body></html>
+"""
+
+
+class ConsoleHandler(BaseHTTPRequestHandler):
+    state: ConsoleState
+    server_version = "SurgicalConsole/1.0"
+
+    def log_message(self, fmt: str, *args: Any) -> None:  # quiet by default
+        _ = (fmt, args)
+
+    def _send(self, status: int, body: bytes, content_type: str = "application/json") -> None:
+        self.send_response(status)
+        self.send_header("content-type", content_type)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:  # noqa: N802 - http.server API
+        parsed = urlparse(self.path)
+        if parsed.path in ("/", "/index.html"):
+            self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            return
+        if parsed.path == "/api/state":
+            self._send(200, json.dumps(self.state.snapshot()).encode("utf-8"))
+            return
+        if parsed.path == "/api/events":
+            query = parse_qs(parsed.query)
+            since = int(query.get("since", ["0"])[0])
+            session = self.state.session
+            records = session.journal.records[since:] if session is not None and hasattr(session.journal, "records") else []
+            self._send(200, json.dumps({"since": since, "events": records}).encode("utf-8"))
+            return
+        self._send(404, b'{"error":"not found"}')
+
+    def do_POST(self) -> None:  # noqa: N802 - http.server API
+        parsed = urlparse(self.path)
+        length = int(self.headers.get("content-length", "0"))
+        payload = json.loads(self.rfile.read(length) or b"{}") if length else {}
+        if parsed.path == "/api/run":
+            procedure_id = str(payload.get("procedure_id", "general_lap_chole"))
+            started = self.state.start(procedure_id)
+            self._send(200 if started else 409, json.dumps({"started": started, "procedure_id": procedure_id}).encode("utf-8"))
+            return
+        if parsed.path == "/api/estop":
+            self.state.emergency_stop()
+            self._send(200, b'{"stopped":true}')
+            return
+        self._send(404, b'{"error":"not found"}')
+
+
+@dataclass
+class ConsoleServer:
+    state: ConsoleState = field(default_factory=ConsoleState)
+    host: str = "127.0.0.1"
+    port: int = 8765
+    _server: ThreadingHTTPServer | None = None
+
+    def serve_forever(self, procedure_id: str | None = None) -> None:
+        handler = type("BoundConsoleHandler", (ConsoleHandler,), {"state": self.state})
+        self._server = ThreadingHTTPServer((self.host, self.port), handler)
+        if procedure_id:
+            self.state.start(procedure_id)
+        self._server.serve_forever()
+
+    def shutdown(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None

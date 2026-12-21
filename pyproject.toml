@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "robotic-surgery"
-version = "0.2.0"
+version = "1.0.0"
 description = "Research and simulation software for robotic surgery engineering"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,6 +21,9 @@ robotic-surgery = "robotic_surgery.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["robotic_surgery*"]
+
+[tool.setuptools.package-data]
+"robotic_surgery.surgical.procedure" = ["packs/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
