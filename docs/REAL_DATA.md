@@ -57,6 +57,15 @@ must know whether absent classes are in the denominator**, or the comparison is 
 The same run at 160 px, the resolution the offline path defaults to, over 48 frames: 0.1423 over 13
 classes. Resolution and sample both move the number, which is why the protocol travels with it.
 
+## The reproducibility gap, stated on its own line
+
+**A figure that only the run which produced it can reproduce is not a result anyone else can use.**
+The segmentation mIoU of 0.2209 and the phase accuracy of 0.6210 are both in that position today:
+the float weights behind them were never published, so the figures are recorded training output and
+not reproducible results. Publishing a float checkpoint beside the int8 one closes the gap for the
+segmentation model, and the same has to happen for the phase classifier before its number can be
+called reproducible.
+
 ## What was not done here
 
 - **The float model cannot be re-run, because its weights were never published.** The only
