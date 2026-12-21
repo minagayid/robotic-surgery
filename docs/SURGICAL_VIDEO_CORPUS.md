@@ -155,7 +155,14 @@ project's rule that data is free and open:
 | Corpus | What it adds | Licence | Access without anyone signing |
 |---|---|---|---|
 | CholecT50 | 50 videos, 100.9K frames at 1 fps, annotated as instrument-verb-target triplets (10 verbs, 15 targets, 6 instruments) plus phases. This is the fine-grained interaction labelling the current models have none of: grasp, retract, dissect, coagulate, clip, cut. | CC BY-NC-SA 4.0 | **No.** The dataset's own download page requires a request form (Google Form). Filling it means submitting a name and email and accepting the licence, so it is the owner's decision, not an assistant's. |
-| MultiBypass140 | 140 laparoscopic Roux-en-Y gastric bypass videos from Strasbourg and Bern, 12 phases and 46 steps. Bypass carries suturing as a labelled step, which no corpus currently in use does. | CC BY-NC-SA 4.0 | **Yes.** Direct download from s3.unistra.fr with no form; the licence is accepted by downloading. It has no pixel masks, so it fixes the phase and step side of the gap and not the segmentation side. |
+| MultiBypass140 | 140 laparoscopic Roux-en-Y gastric bypass videos from Strasbourg and Bern, 14 phases and 46 steps. Its step ontology has no label called "suturing", but it carries the suturing work under other names: defect closing and staple-line reinforcement steps are 38 per cent of the labelled frames (gastrojejunal defect closing 16.4 per cent, jejunojejunal 14.1, mesenteric 4.2, Petersen space 3.2, plus the reinforcement steps). A model trained on it learns "close a defect", not "suture". | CC BY-NC-SA 4.0 | **Yes.** Direct download from s3.unistra.fr with no form; the licence is accepted by downloading. It has no pixel masks, so it fixes the phase and step side of the gap and not the segmentation side. |
+
+**Taken 2026-12-21.** The annotation repository (all 140 videos, phases and steps,
+177 MB) is in hand and its label statistics above are read from those files, not
+from the paper. The video archives are 364 GB in total and the publisher's bucket
+gives about 4 MB/s per connection, so they arrive in resumable chunks:
+`scripts/fetch_multibypass140.py` records every chunk and a SHA-256 per archive
+in `manifest.json` beside the data.
 
 Both licences are non-commercial. Under the project's own rule that means
 research only: nothing derived from either set may sit behind a paid product, a
