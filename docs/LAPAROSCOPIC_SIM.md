@@ -59,3 +59,36 @@ Measured on one CPU core:
 - Camera-based (endoscopic image) policies at scale: GPU training.
 - Anything resembling surgical validity: phantom, ex-vivo and cadaver work, and
   a quality system, none of which is a compute problem.
+
+## Reproducibility check, 2026-12-21
+
+The numbers above were re-measured on a fresh machine today (Python 3.10,
+pybullet installed from the current wheel, same CPU-only path). The committed
+weights still hold up; retraining them from the shipped code does not.
+
+| Measurement | Result |
+|---|---|
+| Committed `policy_bc.npz`, 20 fresh episodes (seeds 600-619), no noise | 16/20, mean placement error 2.31 mm |
+| Same, 0.5 mm observation noise | 14/20, 2.34 mm |
+| Same, 1.0 mm observation noise | 9/20, 7.79 mm |
+| Retrained with the shipped defaults (24 demos, 80 epochs, 3 DAgger rounds), best round | 9/20 on the selection seeds, 8/20 on the fresh seeds |
+| Retrained, 60 epochs instead of 80 | 0/20 in every round |
+| Retrained, 48 demonstrations instead of 24 | 1/20 at best |
+| Retrained, learning rate 1e-3 instead of 2e-3 | 0/20 in every round |
+| Retrained with observation-noise augmentation | 2/20 at best |
+| Committed weights with an exponential observation filter at inference | 0-2/20 |
+
+So the 17/20 headline is **not reproducible from this repository's own training
+code today**: the same script, the same seeds and the same machine reach 8-9/20,
+and small changes to epochs, learning rate or demonstration count collapse the
+policy to zero. The committed artifact is better than anything the pipeline can
+regenerate, which means the training loop is on a knife edge and the earlier
+number was one lucky configuration rather than a stable result.
+
+This does not change what the simulation is worth - the expert still solves the
+task 20/20 and the control path and refusal logic are unaffected - but it does
+mean the learned-policy number should be quoted as "the committed policy scores
+16/20 on fresh seeds", not as "this pipeline trains a policy that scores 17/20".
+
+The harness can reproduce every row: `--epochs`, `--lr`, `--seed-offset`,
+`--noise-aug` and `evaluate(..., ema=)` in `sim/laparoscopic/train_bc.py`.

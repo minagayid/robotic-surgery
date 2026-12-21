@@ -75,6 +75,29 @@ def dagger_round(params, norm, episodes: int, seed0: int, beta: float = 0.4):
     return np.asarray(obs_all), np.asarray(act_all), successes
 
 
+OBS_ENV_DIM = 11  # the environment numbers; the last four are the previous action
+
+
+def with_observation_noise(obs: np.ndarray, acts: np.ndarray, sigma: float,
+                           copies: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+    """Add noisy copies of the demonstrations, so the policy sees perturbed states.
+
+    The evaluation path perturbs every observation, and a policy trained only on
+    exact states has never seen the states it will actually be asked about. The
+    noise goes on the environment numbers only: the previous action is a command
+    the policy itself issued, so it is not noisy.
+    """
+    if sigma <= 0.0 or copies <= 0:
+        return obs, acts
+    parts_obs, parts_acts = [obs], [acts]
+    for _ in range(copies):
+        noisy = obs.copy()
+        noisy[:, :OBS_ENV_DIM] += rng.normal(0.0, sigma, size=(len(obs), OBS_ENV_DIM))
+        parts_obs.append(noisy)
+        parts_acts.append(acts)
+    return np.concatenate(parts_obs), np.concatenate(parts_acts)
+
+
 def train(obs: np.ndarray, acts: np.ndarray, norm, seed: int = 0,
           epochs: int = 80, lr: float = 2e-3, batch: int = 128, hidden: int = 64):
     rng = np.random.default_rng(seed)
@@ -118,7 +141,7 @@ def train(obs: np.ndarray, acts: np.ndarray, norm, seed: int = 0,
     return params, history
 
 
-def evaluate(params, norm, episodes: int, seed0: int, noise: float = 0.0) -> dict:
+def evaluate(params, norm, episodes: int, seed0: int, noise: float = 0.0, ema: float = 0.0) -> dict:
     results = []
     for i in range(episodes):
         env = env_module.TransferEnv(seed=seed0 + i, render=False, randomize=True)
@@ -126,8 +149,14 @@ def evaluate(params, norm, episodes: int, seed0: int, noise: float = 0.0) -> dic
         obs = env.reset()
         prev = ZERO_ACTION
         steps = 0
+        filtered = obs.copy()
         for steps in range(1, env_module.MAX_STEPS + 1):
             noisy = obs + rng.normal(0.0, noise, size=obs.shape) if noise else obs
+            if ema > 0.0:
+                # A camera or kinematic feed on a real instrument is filtered; a
+                # policy asked to consume every noisy sample raw inherits the noise.
+                filtered = ema * filtered + (1.0 - ema) * noisy
+                noisy = filtered
             action = policy_module.act(params, norm(policy_module.augment(noisy, prev)))
             prev = action
             obs, _, done, info = env.step(action)
@@ -156,20 +185,29 @@ def main() -> None:
     ap.add_argument("--episodes", type=int, default=24)
     ap.add_argument("--dagger", type=int, default=3)
     ap.add_argument("--epochs", type=int, default=80)
+    ap.add_argument("--lr", type=float, default=2e-3)
+    ap.add_argument("--seed-offset", type=int, default=0,
+                    help="shift every episode and training seed, for independent reruns")
     ap.add_argument("--eval-episodes", type=int, default=20)
     ap.add_argument("--out", default="artifacts/policy_bc.npz")
+    ap.add_argument("--noise-aug", type=float, default=0.0,
+                    help="observation noise in metres added to training states (0 disables)")
+    ap.add_argument("--noise-copies", type=int, default=2,
+                    help="noisy copies of each demonstration when --noise-aug is set")
     args = ap.parse_args()
+    aug_rng = np.random.default_rng(7000)
 
     here = os.path.dirname(os.path.abspath(__file__))
     os.chdir(here)
     os.makedirs("artifacts", exist_ok=True)
     t0 = time.time()
 
-    obs, acts, expert_stats = collect_expert(args.episodes, seed0=100)
+    obs, acts, expert_stats = collect_expert(args.episodes, seed0=100 + args.seed_offset)
     print("expert demonstrations:", obs.shape, expert_stats)
+    obs, acts = with_observation_noise(obs, acts, args.noise_aug, args.noise_copies, aug_rng)
     norm = policy_module.RunningNorm()
     norm.fit(obs)
-    params, hist = train(obs, acts, norm, epochs=args.epochs)
+    params, hist = train(obs, acts, norm, epochs=args.epochs, lr=args.lr, seed=args.seed_offset)
     print("stage 1 loss %.5f" % hist[-1])
     report = {"expert": expert_stats, "stage1_loss": hist[-1], "rounds": []}
     report["rounds"].append({"name": "bc", **evaluate(params, norm, args.eval_episodes, 500)})
@@ -179,12 +217,13 @@ def main() -> None:
     best_norm = policy_module.RunningNorm(norm.mean.copy(), norm.std.copy())
 
     for r in range(args.dagger):
-        new_obs, new_acts, _ = dagger_round(params, norm, args.episodes, seed0=200 + 50 * r,
+        new_obs, new_acts, _ = dagger_round(params, norm, args.episodes, seed0=200 + 50 * r + args.seed_offset,
                                             beta=max(0.1, 0.6 - 0.2 * r))
         obs = np.concatenate([obs, new_obs])
         acts = np.concatenate([acts, new_acts])
+        obs, acts = with_observation_noise(obs, acts, args.noise_aug, args.noise_copies, aug_rng)
         norm.fit(obs)
-        params, hist = train(obs, acts, norm, epochs=args.epochs, seed=r + 1)
+        params, hist = train(obs, acts, norm, epochs=args.epochs, lr=args.lr, seed=r + 1 + args.seed_offset)
         score = evaluate(params, norm, args.eval_episodes, 500)
         report["rounds"].append({"name": f"dagger{r + 1}", **score})
         print(f"after DAgger {r + 1}:", score, "data", obs.shape)
@@ -201,6 +240,7 @@ def main() -> None:
     report["best"] = best
     report["noise_eval"] = evaluate(params, norm, args.eval_episodes, 500, noise=0.0005)
     print("with 0.5 mm observation noise:", report["noise_eval"])
+    report["noise_aug_m"] = args.noise_aug
     report["train_seconds"] = round(time.time() - t0, 1)
     report["samples"] = int(len(obs))
     policy_module.save(args.out, params, norm,
