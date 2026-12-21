@@ -152,10 +152,16 @@ directly. The pipeline:
 - Class names were read from the CholecSeg8k mask files by rendering them over
   frames, not from the paper's figure or from any published colour table. The
   paper's class ids do not match the mask ids, and the one public RGB table is
-  wrong. Confirmed by rendering: id 31 is the instrument shaft, 21 liver, 23
-  gallbladder, 50 outside the scope circle, 255 the frame border ring. Ids 22 and
-  24 render as tissue regions, not instrument, and the remaining rare ids were
-  left unnamed rather than guessed.
+  wrong. Confirmed by rendering: id 31 is the instrument, 21 liver, 50 outside the
+  scope circle, 255 the frame border ring, and 12 fat, which also matches the
+  dataset's own Table I as this repository's training script encodes it
+  (`training/train_kaggle.py`, `WATERSHED_TO_CLASS`). One disagreement is recorded
+  rather than resolved: rendering suggests 23 is the gallbladder and Table I says
+  22 is the gallbladder and 23 is connective tissue. The probe below used id 23 as
+  the gallbladder, so read its "gallbladder" feature as "the large pale organ
+  region at the operative site", which is what the feature measured. The direction
+  of the result does not depend on which of the two ids it is, because both are
+  anatomy and neither is the instrument.
 - A pixel classifier was trained on 240 CholecSeg8k frames with instrument as id
   31, then applied to five Cholec80 videos (01, 12, 13, 20, 29) re-extracted at a
   true one frame per second, 7,603 frames, phase labels from the corpus owner's
