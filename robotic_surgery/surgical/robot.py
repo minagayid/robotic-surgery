@@ -135,7 +135,7 @@ class RobotModel:
         tilt = self.tilt(joints)
         if tilt > self.envelope.max_tilt_rad:
             out.append(EnvelopeViolation("tilt", tilt, f"shaft tilt {math.degrees(tilt):.1f} deg exceeds {math.degrees(self.envelope.max_tilt_rad):.1f} deg"))
-        depth = self.insertion_depth(joints)
+        depth = norm(sub(self.tip_position(joints), self.rcm_world))
         if depth < self.envelope.min_depth_m:
             out.append(EnvelopeViolation("depth_low", self.envelope.min_depth_m - depth, "insertion shallower than the envelope"))
         if depth > self.envelope.max_depth_m:
@@ -258,8 +258,8 @@ def veterinary_surgery_robot() -> RobotModel:
     return RobotModel(
         name="psm-veterinary",
         specialty="veterinary",
-        arm_chain=SerialChain(_psm_joints(insertion=(0.10, 0.32), wrist=1.35, jaw=1.4, velocity_scale=0.8)[:6]),
-        jaw_joint=_psm_joints(insertion=(0.10, 0.32), wrist=1.35, jaw=1.4, velocity_scale=0.8)[6],
+        arm_chain=SerialChain(_psm_joints(insertion=(0.085, 0.32), wrist=1.35, jaw=1.4, velocity_scale=0.8)[:6]),
+        jaw_joint=_psm_joints(insertion=(0.085, 0.32), wrist=1.35, jaw=1.4, velocity_scale=0.8)[6],
         envelope=RcmEnvelope(max_tilt_rad=math.radians(60.0), min_depth_m=0.10, max_depth_m=0.32),
         home=(0.0, 0.0, 0.19, 0.0, 0.0, 0.0, 0.7),
     )

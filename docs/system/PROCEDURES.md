@@ -42,6 +42,11 @@ ceiling above the governed S3.
 | `general_lap_chole` | general | human | 8 | 43 | S2 |
 | `dental_implant` | dental | human | 5 | 26 | S2 |
 | `vet_ovh` | veterinary | canine | 6 | 32 | S2 |
+| `vet_dental` | veterinary | canine | 5 | 28 | S2 |
+
+The veterinary dental pack sits between the two specialties: oral access, ultrasonic
+scaling, surgical extraction under a mandibular-canal limit, withdrawal and
+accounting, on the veterinary arm with fine dental instruments.
 
 Each covers the whole case, not only the therapeutic step: consent and site
 checks, team brief, anesthesia acknowledgement, prophylaxis, baseline counts,

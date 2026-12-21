@@ -24,10 +24,11 @@ python -m robotic_surgery verify --soak-minutes 5 --out /tmp/verification.json
 python -m robotic_surgery console --port 8765
 ```
 
-Three complete cases run end to end: laparoscopic cholecystectomy (40 steps),
-guided dental implant placement (24 steps), and canine ovariohysterectomy (29
-steps), each with pre-operative checks, access, therapy under force and energy
-envelopes, instrument and swab accounting, closure, and handoff.
+Four complete cases run end to end: laparoscopic cholecystectomy (43 steps),
+guided dental implant placement (26 steps), canine ovariohysterectomy (32 steps),
+and canine dental scaling and extraction (28 steps), each with pre-operative
+checks, access, therapy under force and energy envelopes, instrument and swab
+accounting, closure, and handoff.
 
 > The patient is simulated. There is no hardware driver in use, no real-time
 > guarantee, and no clinical evidence. See [architecture](docs/system/ARCHITECTURE.md),
