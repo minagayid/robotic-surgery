@@ -7,6 +7,33 @@ learning pipeline.
 > Scope: research and simulation only. This repository has no hardware driver,
 > real-time guarantee, validated surgical workflow, or clinical-use approval.
 
+## The operating system layer
+
+`robotic_surgery/surgical/` turns the reference runtime into a complete,
+runnable surgical-robot system: a 7-DOF trocar-constrained arm model with inverse
+kinematics, instruments with life and energy control, trajectory planning with
+virtual fixtures, a procedure-aware supervisor with an autonomy ceiling, three
+specialty procedure packs, a simulated patient side, teleoperation, a framed
+hardware protocol, a fault/soak/replay verification suite, a console dashboard,
+and a dependency-free PNG renderer.
+
+```bash
+python -m robotic_surgery procedures
+python -m robotic_surgery case --procedure dental_implant --render /tmp/case.png
+python -m robotic_surgery verify --soak-minutes 5 --out /tmp/verification.json
+python -m robotic_surgery console --port 8765
+```
+
+Three complete cases run end to end: laparoscopic cholecystectomy (40 steps),
+guided dental implant placement (24 steps), and canine ovariohysterectomy (29
+steps), each with pre-operative checks, access, therapy under force and energy
+envelopes, instrument and swab accounting, closure, and handoff.
+
+> The patient is simulated. There is no hardware driver in use, no real-time
+> guarantee, and no clinical evidence. See [architecture](docs/system/ARCHITECTURE.md),
+> [safety case](docs/system/SAFETY_CASE.md), [hardware reference](docs/system/HARDWARE.md),
+> and [validation status](docs/system/VALIDATION.md).
+
 ## Run locally
 
 Python 3.10 or newer is required. Install runtime dependencies from

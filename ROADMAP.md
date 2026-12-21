@@ -108,6 +108,17 @@ compare incremental value over RGB-D/radar/sonar. Promote it only if it improves
 defined metric and has a documented failure envelope; never make it the sole
 collision-safety input.
 
+## Delivered: the operating-system layer
+
+The Phase 1 software slice now includes a complete simulated system: kinematics,
+trajectory planning, virtual fixtures, a procedure-aware supervisor, instrument
+management, three specialty procedure packs, teleoperation, a framed hardware
+protocol, a verification suite, a console, and documentation. It runs whole
+cases for general, dental, and veterinary surgery against a simulated patient.
+
+What that does not change: no hardware, no real-time evidence, no clinical
+validation, and no animal or human use. The next actions below still hold.
+
 ## Immediate next actions
 
 1. Choose the target robot/workcell and available compute.
