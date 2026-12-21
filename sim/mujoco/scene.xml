@@ -1,0 +1,28 @@
+<mujoco model="laparoscopic_transfer">
+  <!-- The same block-transfer task as sim/laparoscopic/env.py, in MuJoCo.
+       Floor top at z=0, two 20 mm pads whose tops are at 15 mm, a 10 mm 10 g
+       block, and a mocap body that carries the instrument tip. The instrument
+       kinematics are the same analytic RCM chain the PyBullet environment uses;
+       the tip body is a marker, not a simulated mechanism. -->
+  <compiler angle="radian"/>
+  <option timestep="0.004166667" gravity="0 0 -9.81" integrator="implicitfast"/>
+  <visual><global offwidth="320" offheight="240"/></visual>
+  <worldbody>
+    <light pos="0 0 1" dir="0 0 -1" diffuse="0.9 0.9 0.9"/>
+    <geom name="floor" type="plane" size="0.3 0.3 0.01" pos="0 0 0"
+          friction="1.0 0.005 0.0001" rgba="0.90 0.88 0.84 1"/>
+    <geom name="pad_source" type="box" size="0.010 0.010 0.0075" pos="-0.030 -0.030 0.0075"
+          friction="1.0 0.005 0.0001" rgba="0.33 0.42 0.52 1"/>
+    <geom name="pad_target" type="box" size="0.010 0.010 0.0075" pos="-0.030 0.030 0.0075"
+          friction="1.0 0.005 0.0001" rgba="0.33 0.42 0.52 1"/>
+    <body name="block" pos="-0.030 -0.030 0.020">
+      <freejoint name="block_free"/>
+      <geom name="block_geom" type="box" size="0.005 0.005 0.005" mass="0.010"
+            friction="1.5 0.005 0.0001" rgba="0.20 0.55 0.85 1"/>
+    </body>
+    <body name="tip" mocap="true" pos="0 0 0.25">
+      <geom name="tip_marker" type="sphere" size="0.002" contype="0" conaffinity="0"
+            rgba="0.90 0.20 0.20 1"/>
+    </body>
+  </worldbody>
+</mujoco>

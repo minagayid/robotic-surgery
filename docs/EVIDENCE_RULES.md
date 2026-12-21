@@ -1,0 +1,28 @@
+# Evidence rules: make the artifact cross the boundary
+
+Written 2026-12-21, after three failures of the same kind in one project on one
+afternoon. Each one looked like a result and was not one, and each failed in the
+same way: the work happened somewhere the repository cannot reach.
+
+| What was claimed | What was true | What was missing |
+|---|---|---|
+| The learned laparoscopic policy scores 17/20 | The committed weights score 16/20 on fresh episodes; the training script, re-run, reaches 8-9/20 | The checkpoint crossed into the repository; the procedure that produced it did not |
+| MultiBypass140 carries suturing as a labelled step | It carries defect-closing and staple-line reinforcement, 38 per cent of labelled frames, and no step named suturing | The claim crossed into the page; the label files that would have shown it had not been read |
+| The MuJoCo port reproduces the task at 0.96 mm | The port's code was never committed; it lived in a sandbox that no longer exists | The prose crossed into the repository; the code did not |
+
+## The rules that follow
+
+1. **A number is only as good as the command that regenerates it.** If the
+   command is not in the repository, the number is a rumour, and it gets marked
+   as one rather than quoted.
+2. **Split selection from reporting.** Choose on one block, report on another,
+   and write both block sizes down. A number chosen and reported on the same
+   episodes flatters itself.
+3. **Read the source, not the summary.** Licences, label statistics and dataset
+   access routes come from the publisher's own page or files, checked the day
+   they are quoted, not from a paper's abstract or a previous agent's report.
+4. **When a claim is withdrawn, say so where it was made.** The old number stays
+   visible next to the correction, so a reader who saw it earlier learns what
+   changed and why.
+5. **Every artifact a result depends on crosses the boundary**: code, weights,
+   label files, the seed, the fold, and the number of videos it actually saw.

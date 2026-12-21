@@ -21,24 +21,38 @@ matching the interface.
 
 ## What it reproduces
 
-Twenty seeded episodes with the scripted expert, randomisation on, twenty distinct
-block starting positions:
+Re-measured 2026-12-21 with the code now in this repository (`sim/mujoco/`),
+twenty seeded episodes (seeds 300-319), randomisation on, the repository's own
+scripted expert, both engines in the same run:
 
 | | PyBullet | MuJoCo port |
 |---|---|---|
 | Episodes solved | 20 / 20 | 20 / 20 |
-| Placement error, mean | 2.08 mm | 0.96 mm |
-| Placement error, worst | not recorded | 1.19 mm |
-| Median control steps to place | 178 | 218 |
+| Placement error, mean | 2.11 mm | 0.00 mm |
+| Placement error, worst | 2.19 mm | 0.00 mm |
+| Median control steps to place | 179 | 162 |
+| Remote-centre-of-motion error | 7.8e-15 mm | 7.8e-15 mm |
 
-Six of the twenty MuJoCo episodes did not meet the port's own placement-detection
-condition before the 600-step cap, although all six ended with the block on the
-target pad. That is a limitation of the detector used in the comparison run, not of
-the episodes, and it is stated rather than smoothed away.
+Reproduce it with one command:
 
-Read the table as agreement on the outcome and a difference in the details: the port
-succeeds as often, places more tightly, and takes about forty control steps longer to
-settle.
+    python3 sim/mujoco/compare.py --episodes 20
+
+**Read the 0.00 mm carefully: it is not accuracy.** The grip in this port is a
+kinematic carry, so the block sits exactly where the tip is when the jaws are
+closed, and the placement error therefore measures the expert's targeting and
+not its grasp. The PyBullet number is the one that includes a block being
+dropped onto a pad under contact. A port that wants a comparable number needs a
+contact grasp, which is the same mass-ratio problem described below.
+
+The port is faster to place (162 steps against 179) because the tip is placed by
+the same analytic RCM kinematics the PyBullet environment commands, rather than
+by a simulated servo chain that has to settle.
+
+**Withdrawn.** An earlier version of this page reported 0.96 mm mean and 218
+median steps for the port, measured in a sandbox whose files (`mj_env.py`,
+`scene_hand.xml`, `STATE.md`) were never committed and no longer exist. Those
+numbers could not be reproduced from this repository, and the page is the only
+thing that survived them. The numbers above replace them.
 
 ## Where the port differs from PyBullet, and why
 
@@ -85,8 +99,13 @@ commanded analytic axis rather than the body's actual axis, and it is withdrawn.
 
 ## How to check it
 
-The port lives beside this repository's work in the sandbox that produced it:
-`mj_env.py`, `scene_hand.xml`, and the probe scripts `mj_port.py` through
-`mj_port4.py`, with a running log in `STATE.md`. Every number above was produced by
-those files on CPU only, with no GPU and no paid compute, from the public Cholec80
-and CholecSeg8k downloads described in `docs/SURGICAL_VIDEO_CORPUS.md`.
+The port is in this repository:
+
+| File | What it is |
+|---|---|
+| `sim/mujoco/mj_env.py` | The environment: the same 11-number observation, 4-number action, 20 Hz control and 240 Hz physics as `sim/laparoscopic/env.py` |
+| `sim/mujoco/scene.xml` | Floor, two pads, the 10 mm 10 g block, and the tip marker |
+| `sim/mujoco/compare.py` | The seeded comparison above, both engines, one command |
+
+It needs `mujoco` (3.17.0 was used) and the PyBullet environment's own modules,
+which it imports rather than copies, so the two cannot drift apart silently.
