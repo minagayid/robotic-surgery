@@ -115,6 +115,15 @@ trial. The gate costs 0.15-0.4 s per frame on the reference machine, which is
 fine for a photo path and too slow for a control loop; a real deployment would
 run detection on the frame and correction on a slower cadence.
 
+## The photo command
+
+`python -m robotic_surgery photo --image <file>` loads a PNG (decoded here) or a
+JPEG/HEIC (through Pillow when installed), reports the quality gate, fits the
+radial correction, and prints both the raw and corrected pose. On a JPEG of the
+rendered target at quality 88 it returns 82.06, 29.79 mm against a designed 82,
+30.0 mm with the quality gate passing. That is a compressed synthetic frame, not
+a photograph, and it is recorded as such.
+
 ## What these numbers are measured against
 
 Every number above is measured against **synthetic degradation of a rendered

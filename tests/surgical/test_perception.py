@@ -50,6 +50,27 @@ class ImageTests(unittest.TestCase):
         self.assertEqual((decoded.width, decoded.height), (8, 6))
         self.assertEqual(decoded.get(3, 4), (200, 10, 20))
 
+    def test_image_open_reads_png_and_jpeg(self) -> None:
+        import tempfile
+        from pathlib import Path as FilePath
+
+        image = render_phantom(FiducialTarget(), VIEW, (60.0, 40.0))
+        with tempfile.TemporaryDirectory() as directory:
+            png_path = FilePath(directory) / "frame.png"
+            png_path.write_bytes(image.to_png())
+            loaded = Image.open(str(png_path))
+            self.assertEqual((loaded.width, loaded.height), (image.width, image.height))
+            try:
+                from PIL import Image as PILImage
+            except ImportError:  # pragma: no cover - Pillow is present in CI's dev extras only if installed
+                return
+            jpg_path = FilePath(directory) / "frame.jpg"
+            PILImage.frombytes("RGB", (image.width, image.height), bytes(image.pixels)).save(jpg_path, quality=85)
+            jpeg = Image.open(str(jpg_path))
+            tracked = track_tip(jpeg, FiducialTarget())
+            self.assertTrue(tracked.valid, tracked.reason)
+            self.assertLess(math.dist((tracked.x_mm, tracked.y_mm), (60.0, 40.0)), 1.0)
+
     def test_blob_detection_finds_printed_markers(self) -> None:
         target = FiducialTarget()
         image = render_phantom(target, VIEW, (60.0, 40.0))

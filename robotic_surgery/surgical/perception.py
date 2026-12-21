@@ -23,6 +23,7 @@ from __future__ import annotations
 import math
 import struct
 import zlib
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Iterable, Sequence
 
@@ -116,6 +117,26 @@ class Image:
                     out[target : target + 3] = bytes((value, value, value))
             previous = line
         return cls(width, height, out)
+
+    @classmethod
+    def open(cls, path: str) -> "Image":
+        """Load a PNG, or any format Pillow can read when it is installed.
+
+        PNG is decoded here so the core path has no dependency. A phone photo is
+        usually JPEG, which needs Pillow; the error says so rather than failing
+        with a confusing format error.
+        """
+        data = Path(path).read_bytes()
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return cls.from_png(data)
+        try:
+            from PIL import Image as PILImage
+        except ImportError as exc:  # pragma: no cover - depends on the environment
+            raise ValueError("this image is not a PNG; install Pillow to read JPEG and HEIC photos") from exc
+        with PILImage.open(path) as photo:
+            rgb = photo.convert("RGB")
+            pixels = bytearray(rgb.tobytes())
+            return cls(rgb.width, rgb.height, pixels)
 
     def to_png(self) -> bytes:
         raw = bytearray()

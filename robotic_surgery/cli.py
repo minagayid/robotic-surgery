@@ -64,6 +64,10 @@ def main(argv: list[str] | None = None) -> int:
     robot.add_argument("--specialty", default="general", choices=("general", "dental", "veterinary"))
     robot.add_argument("--json", action="store_true", help="emit compact JSON")
 
+    photo = subparsers.add_parser("photo", help="calibrate and track a photograph of the printed target")
+    photo.add_argument("--image", required=True, help="path to the photo (PNG, or JPEG with Pillow installed)")
+    photo.add_argument("--json", action="store_true", help="emit compact JSON")
+
     robustness = subparsers.add_parser("robustness", help="track degraded synthetic images and report the error envelope")
     robustness.add_argument("--out", type=Path, default=None, help="write the full report JSON here")
     robustness.add_argument("--json", action="store_true", help="emit compact JSON")
@@ -115,6 +119,34 @@ def main(argv: list[str] | None = None) -> int:
 
         print(json.dumps(robot_for_specialty(args.specialty).to_dict(), separators=(",", ":") if args.json else None, indent=None if args.json else 2))
         return 0
+    if args.command == "photo":
+        from .surgical.distortion import calibrate
+        from .surgical.perception import FiducialTarget, Image, assess, track_tip
+
+        target = FiducialTarget()
+        image = Image.open(args.image)
+        quality = assess(image, target)
+        calibration = None
+        try:
+            calibration = calibrate(image, target)
+        except ValueError:
+            calibration = None
+        raw = track_tip(image, target)
+        corrected = track_tip(image, target, calibration=calibration) if calibration else None
+        payload = {
+            "image": args.image,
+            "size": [image.width, image.height],
+            "quality": quality.to_dict(),
+            "calibration": calibration.to_dict() if calibration else None,
+            "pose_raw": raw.to_dict(),
+            "pose_corrected": corrected.to_dict() if corrected else None,
+            "expected_if_dot_centred_mm": list(target.keep_out_center_mm),
+        }
+        if args.json:
+            print(json.dumps(payload, separators=(",", ":")))
+        else:
+            print(json.dumps(payload, indent=2))
+        return 0 if (corrected or raw).valid else 2
     if args.command == "robustness":
         from .surgical.degradation import run_robustness, summarize
 
