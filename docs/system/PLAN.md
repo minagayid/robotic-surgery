@@ -49,7 +49,9 @@ distortion, and occluded markers. It holds under noise, blur and light, fails cl
 single radial correction fitted on the printed features brings a strongly
 distorted frame back to 0.21 mm mean and 0.44 mm worst. None of that is a
 photograph, and nothing here claims camera readiness; the photo path is ready to
-run the same correction on the first real image.
+run the same correction on the first real image, and it refuses a frame it cannot
+trust (oblique, cropped, off-frame, distorted, or with an occluded marker)
+instead of returning a pose with a large residual.
 
 **Next milestone: real pose input on a phantom.** A free camera (phone or
 webcam), a printed fiducial target on a phantom, point-set registration, and a

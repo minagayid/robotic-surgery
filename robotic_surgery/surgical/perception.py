@@ -425,6 +425,125 @@ def _point_segment_distance(px: float, py: float, x1: float, y1: float, x2: floa
 
 
 @dataclass(frozen=True)
+class QualityReport:
+    """Why a frame can or cannot be trusted as a pose."""
+
+    ok: bool
+    reasons: tuple[str, ...]
+    quad_area_fraction: float
+    side_ratio: float
+    border_margin_px: float
+    feature_residual_px: float
+    corners: int
+    distortion_k: float = 0.0
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "ok": self.ok,
+            "reasons": list(self.reasons),
+            "quad_area_fraction": round(self.quad_area_fraction, 4),
+            "side_ratio": round(self.side_ratio, 3),
+            "border_margin_px": round(self.border_margin_px, 2),
+            "feature_residual_px": round(self.feature_residual_px, 3),
+            "corners": self.corners,
+            "distortion_k": round(self.distortion_k, 4),
+        }
+
+
+def _quad_metrics(points: Sequence[tuple[float, float]], width: int, height: int) -> tuple[float, float, float]:
+    """Area fraction, opposite-side ratio, and distance to the nearest frame edge."""
+    tl, tr, br, bl = points
+    area = abs(_signed_area(points))
+    top = math.dist(tl, tr)
+    bottom = math.dist(bl, br)
+    left = math.dist(tl, bl)
+    right = math.dist(tr, br)
+    sides = [top, bottom, left, right]
+    ratio = max(sides) / max(1e-6, min(sides))
+    margin = min(min(x for x, _ in points), min(y for _, y in points), min(width - 1 - x for x, _ in points), min(height - 1 - y for _, y in points))
+    return area / float(width * height), ratio, margin
+
+
+def assess(image: Image, target: FiducialTarget, *, max_side_ratio: float = 2.0, min_area_fraction: float = 0.05, min_border_margin_px: float = 3.0, max_residual_px: float = 2.0) -> QualityReport:
+    """Gate a frame before its pose is used.
+
+    A pose with a large residual is worse than no pose: it looks like a
+    measurement. These gates refuse an oblique view, a cropped or off-frame
+    sheet, and any frame whose printed features do not fit the target.
+    """
+    registration = register(image, target)
+    if not registration.valid:
+        return QualityReport(False, (f"registration:{registration.reason}",), 0.0, math.inf, 0.0, math.inf, len(registration.corners_px))
+    corners = list(registration.corners_px)
+    area_fraction, side_ratio, margin = _quad_metrics(corners, image.width, image.height)
+    plane_points, observed_points = _printed_features(image, target, registration)
+    residual = 0.0
+    if len(plane_points) > 4:
+        total = 0.0
+        for plane_point, image_point in zip(plane_points, observed_points):
+            total += math.dist(apply_homography(registration.homography, plane_point), image_point) ** 2
+        residual = math.sqrt(total / len(plane_points))
+    reasons: list[str] = []
+    if area_fraction < min_area_fraction:
+        reasons.append("sheet_too_small_in_frame")
+    if side_ratio > max_side_ratio:
+        reasons.append("view_too_oblique")
+    if margin < min_border_margin_px:
+        reasons.append("target_near_frame_edge")
+    distortion_k = 0.0
+    if residual > 1.0:
+        # A residual that a single radial term explains is lens distortion, not a
+        # bad fit: the pose is refused until the frame is corrected.
+        from .distortion import calibrate as fit_radial
+
+        try:
+            distortion_k = fit_radial(image, target).k
+        except ValueError:
+            distortion_k = 0.0
+        if abs(distortion_k) > 0.03:
+            reasons.append(f"lens_distortion_detected:{distortion_k:.3f}")
+    if residual > max_residual_px:
+        reasons.append(f"feature_residual_too_high:{residual:.1f}px")
+    return QualityReport(not reasons, tuple(reasons), area_fraction, side_ratio, margin, residual, len(corners), distortion_k)
+
+
+def _printed_features(image: Image, target: FiducialTarget, registration: Registration) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """Corner, bar and keep-out box points, with their plane coordinates."""
+    plane = list(target.corners)
+    observed = list(registration.corners_px)
+    dark = [
+        blob
+        for blob in find_blobs(image, "dark", min_area=6, max_blobs=24)
+        if blob.area < 0.05 * image.width * image.height and not blob.touches_border
+    ]
+    corners = sorted(dark[:4], key=lambda blob: blob.area)
+    if len(corners) == 4:
+        top_left = corners[0]
+        candidates = [blob for blob in dark if blob not in corners and blob.area < 0.6 * top_left.area]
+        if candidates:
+            bar = min(candidates, key=lambda blob: abs(blob.centroid_y - (registration.corners_px[0][1] + registration.corners_px[1][1]) / 2.0))
+            plane.append(target.bar_center_mm)
+            observed.append((bar.centroid_x, bar.centroid_y))
+    blue = find_blobs(image, "blue", min_area=8, max_blobs=8)
+    if blue:
+        min_x = min(blob.min_x for blob in blue)
+        max_x = max(blob.max_x for blob in blue)
+        min_y = min(blob.min_y for blob in blue)
+        max_y = max(blob.max_y for blob in blue)
+        centre_x, centre_y = target.keep_out_center_mm
+        half_x, half_y = target.keep_out_half_mm
+        for plane_point, image_point in (
+            ((centre_x - half_x, centre_y - half_y), (min_x, min_y)),
+            ((centre_x + half_x, centre_y - half_y), (max_x, min_y)),
+            ((centre_x + half_x, centre_y + half_y), (max_x, max_y)),
+            ((centre_x - half_x, centre_y + half_y), (min_x, max_y)),
+        ):
+            plane.append(plane_point)
+            observed.append((float(image_point[0]), float(image_point[1])))
+    return plane, observed
+
+
+@dataclass(frozen=True)
 class TrackedTip:
     """The tip position on the phantom plane, and whether the pose can be trusted."""
 
@@ -446,9 +565,12 @@ class TrackedTip:
         }
 
 
-def track_tip(image: Image, target: FiducialTarget, *, min_area: int = 12, calibration=None) -> TrackedTip:
+def track_tip(image: Image, target: FiducialTarget, *, min_area: int = 12, calibration=None, max_residual_px: float = 2.0) -> TrackedTip:
     if calibration is not None:
         return _track_calibrated(image, target, calibration, min_area=min_area)
+    quality = assess(image, target, max_residual_px=max_residual_px)
+    if not quality.ok:
+        return TrackedTip(False, reason="quality:" + ",".join(quality.reasons))
     """Detect the tip marker and project it onto the phantom plane."""
     registration = register(image, target)
     if not registration.valid:
@@ -474,6 +596,14 @@ def track_tip(image: Image, target: FiducialTarget, *, min_area: int = 12, calib
 
 
 def _track_calibrated(image: Image, target: FiducialTarget, calibration, *, min_area: int = 12) -> TrackedTip:
+    quality = assess(image, target)
+    geometry_reasons = [
+        reason
+        for reason in quality.reasons
+        if not reason.startswith("feature_residual") and not reason.startswith("lens_distortion")
+    ]
+    if not quality.ok and geometry_reasons:
+        return TrackedTip(False, reason="quality:" + ",".join(geometry_reasons))
     markers = find_blobs(image, "red", min_area=min_area, max_blobs=8)
     if not markers:
         return TrackedTip(False, reason="tip_marker_not_found")

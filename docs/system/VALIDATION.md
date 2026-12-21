@@ -76,8 +76,8 @@ case:
 | Lighting gradient 30% | 10/10 | 0.17 / 0.29 mm | 0.19 / 0.36 mm | adaptive threshold absorbs it |
 | Lighting gradient 60% | 10/10 | 0.29 / 1.29 mm | 0.30 / 1.28 mm | the darkest corner starts to clip |
 | Vignette 40% | 10/10 | 0.17 / 0.29 mm | 0.19 / 0.36 mm | unchanged |
-| Barrel distortion k=0.10 | 10/10 | 0.78 / 1.21 mm | 0.26 / 0.41 mm | one radial term |
-| Barrel distortion k=0.20 | 10/10 | 1.30 / 1.99 mm | 0.21 / 0.44 mm | one radial term |
+| Barrel distortion k=0.10 | 0/10 | refused: lens distortion detected | 0.26 / 0.41 mm | raw pose refused, corrected pose used |
+| Barrel distortion k=0.20 | 0/10 | refused: lens distortion detected | 0.21 / 0.44 mm | raw pose refused, corrected pose used |
 | Corner marker half covered | 0/10 | fails closed | fails closed | registration invalid |
 | Tip marker covered | 0/10 | fails closed | fails closed | tip not found |
 
@@ -93,6 +93,27 @@ Two changes came out of the degradation work: the dark threshold follows the
 page's own white level instead of a fixed 80, which is what lets uneven light
 through; and dark markers must be neutral in colour, so the blue keep-out print
 is not read as a corner.
+
+## Quality gates: refusing a frame instead of answering it
+
+A pose with a large residual looks like a measurement, so the tracker gates every
+frame before it returns one (`perception.assess`):
+
+| Condition | Reason returned |
+|---|---|
+| fewer than four markers, a marker cut by the frame, or one occluded | `registration:...` |
+| the sheet covers less than 5 percent of the frame | `sheet_too_small_in_frame` |
+| opposite sides of the sheet differ by more than 2:1 | `view_too_oblique` |
+| a marker within 3 pixels of the frame edge | `target_near_frame_edge` |
+| the printed features do not fit the target | `feature_residual_too_high:Npx` |
+| a residual that one radial term explains (fitted |k| > 0.03) | `lens_distortion_detected:k` |
+
+The last two are what stop a confident wrong millimetre: an uncorrected distorted
+frame is refused outright, and the same frame passes only when the fitted radial
+correction is applied. Occluded markers and off-frame sheets fail closed in every
+trial. The gate costs 0.15-0.4 s per frame on the reference machine, which is
+fine for a photo path and too slow for a control loop; a real deployment would
+run detection on the frame and correction on a slower cadence.
 
 ## What these numbers are measured against
 

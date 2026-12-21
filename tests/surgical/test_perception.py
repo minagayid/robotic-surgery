@@ -87,7 +87,7 @@ class TrackingTests(unittest.TestCase):
         blank = Image(320, 240)
         tracked = track_tip(blank, target)
         self.assertFalse(tracked.valid)
-        self.assertIn("registration_invalid", tracked.reason)
+        self.assertTrue(tracked.reason.startswith(("quality:", "registration")), tracked.reason)
 
     def test_target_running_off_frame_fails_closed(self) -> None:
         target = FiducialTarget()
@@ -104,6 +104,40 @@ class TrackingTests(unittest.TestCase):
         tracked = track_tip(image, target)
         self.assertFalse(tracked.valid)
         self.assertEqual(tracked.reason, "ambiguous_tip_marker")
+
+
+class QualityGateTests(unittest.TestCase):
+    """A frame that cannot be trusted must be refused, not answered."""
+
+    def test_oblique_or_cropped_views_are_refused(self) -> None:
+        target = FiducialTarget()
+        bad_views = [
+            CameraView(image_points=((95.0, 40.0), (225.0, 55.0), (300.0, 215.0), (20.0, 170.0))),
+            CameraView(image_points=((4.0, 45.0), (250.0, 35.0), (260.0, 195.0), (45.0, 185.0))),
+            CameraView(image_points=((120.0, 90.0), (200.0, 85.0), (205.0, 155.0), (115.0, 150.0))),
+        ]
+        for view in bad_views:
+            tracked = track_tip(render_phantom(target, view, (60.0, 40.0)), target)
+            self.assertFalse(tracked.valid, view.image_points)
+            self.assertTrue(tracked.reason.startswith(("quality:", "registration")), tracked.reason)
+
+    def test_clean_view_passes_the_gates(self) -> None:
+        target = FiducialTarget()
+        tracked = track_tip(render_phantom(target, VIEW, (60.0, 40.0)), target)
+        self.assertTrue(tracked.valid, tracked.reason)
+
+    def test_distorted_frame_is_refused_until_corrected(self) -> None:
+        from robotic_surgery.surgical.degradation import barrel_distortion
+        from robotic_surgery.surgical.distortion import calibrate
+
+        target = FiducialTarget()
+        distorted = barrel_distortion(render_phantom(target, VIEW, (82.0, 30.0)), 0.20)
+        raw = track_tip(distorted, target)
+        self.assertFalse(raw.valid)
+        self.assertIn("lens_distortion_detected", raw.reason)
+        corrected = track_tip(distorted, target, calibration=calibrate(distorted, target))
+        self.assertTrue(corrected.valid, corrected.reason)
+        self.assertLess(math.dist((corrected.x_mm, corrected.y_mm), (82.0, 30.0)), 0.6)
 
 
 class ClosedLoopRefusalTests(unittest.TestCase):
