@@ -108,7 +108,8 @@ those external sources are contacted or that their rights are checked. See the
 See [engineering foundations](docs/ENGINEERING_FOUNDATIONS.md),
 [implemented boundary](docs/IMPLEMENTATION.md),
 [surgical program charter](SURGICAL_PROGRAM.md),
-[dataset catalog](docs/DATASET_CATALOG.md), and
+[dataset catalog](docs/DATASET_CATALOG.md),
+[phase separation, and why 0.62 stands](docs/PHASE_SEPARATION.md), and
 [surgical operations](docs/surgical/OPERATIONS.md). Third-party license notices
 for absorbed code are in [LICENSES](LICENSES/MIT-LICENSE.txt).
 

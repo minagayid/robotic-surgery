@@ -198,6 +198,14 @@ uncertainty calibration and no closed-loop safety layer, and it has never been
 evaluated against a clinical endpoint. Nothing here changes the distance described
 below.
 
+### The two hard phases, and every attempt to separate them
+
+Calot triangle dissection and gallbladder dissection are 72 per cent of the
+corpus and most of the model's error. `docs/PHASE_SEPARATION.md` records the five
+levers tested against that pair, the number each produced, the confusion
+structure behind them, and the reason 0.62 plus or minus 0.04 remains the only
+figure quoted.
+
 ## Reinforcement learning
 
 A planar two-link arm, joint limits +/-2.6 rad, action = joint delta clipped to
