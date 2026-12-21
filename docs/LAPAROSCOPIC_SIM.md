@@ -118,10 +118,16 @@ steps). That is the number this pipeline can now defend: it was selected without
 looking at the held-out episodes, and re-running the grid reproduces it because
 every seed in it is fixed.
 
-Two limits belong beside it. Twenty episodes is a small block, so the 95 per
-cent interval around 15/20 is roughly 53 to 90 per cent - it is not a claim of
-exactly 75 per cent. And the shipped artifact still scores 16/20 on the same
-block, so the pipeline has caught up with the artifact rather than beaten it.
-Nine configurations also means the validation block chose the best of nine on a
-20-episode sample, which flatters the chosen configuration; a wider validation
-block is the next thing to widen.
+Widened to 40 held-out episodes (seeds 600-639), the chosen checkpoint scores
+**32/40 (80 per cent)**, mean placement error 6.78 mm, median 200 steps, against
+the shipped artifact's **35/40 (87.5 per cent)** and 2.29 mm on the same block.
+
+Read the three limits with it. Twenty episodes was a small block, and even at 40
+the interval around 32/40 is roughly 64 to 90 per cent and around 35/40 roughly
+73 to 95 per cent - the two overlap, so the pipeline has caught up with the
+shipped artifact rather than beaten it, and neither number is a claim to a
+decimal. Nine configurations means the validation block chose the best of nine
+on a 20-episode sample, which flatters the winner; widening the validation block
+is the next thing to do, not adding more configurations. And the retrained
+checkpoint's placement error is three times the shipped one's, so it succeeds
+more slowly and less precisely even when it succeeds.

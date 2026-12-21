@@ -130,5 +130,22 @@
     "success_rate": 0.75
   },
   "held_out_seed": 600,
+  "held_out_wide": {
+    "config": "epochs120_seed1000",
+    "episodes": 40,
+    "max_rcm_error_mm": 1.5612511283791264e-14,
+    "mean_placement_error_mm": 6.776737115336178,
+    "median_steps": 200.0,
+    "success": 32,
+    "success_rate": 0.8
+  },
+  "shipped_wide": {
+    "episodes": 40,
+    "max_rcm_error_mm": 9.85133562538035e-15,
+    "mean_placement_error_mm": 2.294781606277439,
+    "median_steps": 172.5,
+    "success": 35,
+    "success_rate": 0.875
+  },
   "validation_seed": 400
 }

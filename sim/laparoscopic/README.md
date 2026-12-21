@@ -47,8 +47,9 @@ checkpoint was selected on. Full numbers land in `artifacts/train_report.json`.
 | Same weights, 0.5 mm observation noise | 14/20 | - | 2.34 mm |
 | Same weights, 1.0 mm observation noise | 9/20 | - | 7.79 mm |
 
-A retrained checkpoint, chosen on a validation block and scored once on the
-same held-out episodes, reaches 15/20 (7.08 mm). The grid and its selection rule
+A retrained checkpoint, chosen on a validation block and scored once on held-out
+episodes it never saw, reaches 15/20 (7.08 mm) and 32/40 (80 per cent, 6.78 mm)
+when the block is widened. The grid and its selection rule
 are in `stability_grid.py` and the table is in
 [docs/LAPAROSCOPIC_SIM.md](../../docs/LAPAROSCOPIC_SIM.md#what-fixed-it-choose-on-validation-report-on-held-out).
 
