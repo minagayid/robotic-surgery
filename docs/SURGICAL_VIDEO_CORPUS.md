@@ -157,16 +157,23 @@ project's rule that data is free and open:
 | CholecT50 | 50 videos, 100.9K frames at 1 fps, annotated as instrument-verb-target triplets (10 verbs, 15 targets, 6 instruments) plus phases. This is the fine-grained interaction labelling the current models have none of: grasp, retract, dissect, coagulate, clip, cut. | CC BY-NC-SA 4.0 | **No.** The dataset's own download page requires a request form (Google Form). Filling it means submitting a name and email and accepting the licence, so it is the owner's decision, not an assistant's. |
 | MultiBypass140 | 140 laparoscopic Roux-en-Y gastric bypass videos from Strasbourg and Bern, 14 phases and 46 steps. Its step ontology has no label called "suturing", but it carries the suturing work under other names: defect closing and staple-line reinforcement steps are 38 per cent of the labelled frames (gastrojejunal defect closing 16.4 per cent, jejunojejunal 14.1, mesenteric 4.2, Petersen space 3.2, plus the reinforcement steps). A model trained on it learns "close a defect", not "suture". | CC BY-NC-SA 4.0 | **Yes.** Direct download from s3.unistra.fr with no form; the licence is accepted by downloading. It has no pixel masks, so it fixes the phase and step side of the gap and not the segmentation side. |
 
-**Labels taken 2026-12-21; video not taken.** The annotation repository (all 140
-videos, phases and steps, 177 MB) is in hand and the label statistics above are
-read from those files, not from the paper. The video archives are 392 GB in
-total and this project's persistent workspace has a 1 GB budget, so the video
-does not fit here at all: a 1.65 GB slice was fetched, measured at 20 MB/s
-aggregate over 8 connections, and then removed to stay inside the budget.
-`scripts/fetch_multibypass140.py` is kept so the transfer can be run in resumable
-chunks wherever the storage exists, with a SHA-256 per archive recorded beside
-the data. Until that happens, any training on this corpus uses labels only, and
-any number produced from it must name the fold and the number of videos it saw.
+**Labels taken 2026-12-21; the video is abandoned, not scheduled.** The
+annotation repository (all 140 videos, phases and steps, 177 MB) is in hand and
+the label statistics above are read from those files, not from the paper.
+
+The video archives are 392 GB in total (91.7, 72.8, 89.0 and 138.2 GB, plus two
+small ones). This project's persistent workspace has a 1 GB budget, so the video
+has no home here: a 1.65 GB slice was fetched, measured at 20 MB/s aggregate
+over 8 connections, and removed to stay inside the budget. At that rate the
+transfer is about five and a half hours of continuous transfer for data we
+cannot yet train on.
+
+That is a no, not a delay. No plan in this repository depends on the video
+arriving, and `scripts/fetch_multibypass140.py` is parked rather than on the
+critical path: if storage appears it resumes from the manifest, with a SHA-256
+per archive recorded beside the data. Until then any work on this corpus uses
+labels only, and any number produced from it must name the fold and the number of
+videos it actually saw.
 
 Both licences are non-commercial. Under the project's own rule that means
 research only: nothing derived from either set may sit behind a paid product, a

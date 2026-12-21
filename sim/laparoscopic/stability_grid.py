@@ -32,13 +32,14 @@ HELD_OUT_SEED = 600
 EPISODES = 20
 
 
-def train_once(epochs: int, seed_offset: int, episodes: int = 24, dagger: int = 3) -> tuple[dict, policy_module.RunningNorm, dict]:
+def train_once(epochs: int, seed_offset: int, episodes: int = 24, dagger: int = 3,
+               validation_episodes: int = EPISODES) -> tuple[dict, policy_module.RunningNorm, dict]:
     """The shipped pipeline, returning the checkpoint chosen on its own eval."""
     obs, acts, expert_stats = train_bc.collect_expert(episodes, seed0=100 + seed_offset)
     norm = policy_module.RunningNorm()
     norm.fit(obs)
     params, hist = train_bc.train(obs, acts, norm, epochs=epochs, seed=seed_offset)
-    rounds = [{"name": "bc", **train_bc.evaluate(params, norm, EPISODES, VALIDATION_SEED)}]
+    rounds = [{"name": "bc", **train_bc.evaluate(params, norm, validation_episodes, VALIDATION_SEED)}]
     best_params = {k: v.copy() for k, v in params.items()}
     best_norm = policy_module.RunningNorm(norm.mean.copy(), norm.std.copy())
     best = rounds[-1]
@@ -50,7 +51,7 @@ def train_once(epochs: int, seed_offset: int, episodes: int = 24, dagger: int = 
         acts = np.concatenate([acts, new_acts])
         norm.fit(obs)
         params, hist = train_bc.train(obs, acts, norm, epochs=epochs, seed=r + 1 + seed_offset)
-        score = train_bc.evaluate(params, norm, EPISODES, VALIDATION_SEED)
+        score = train_bc.evaluate(params, norm, validation_episodes, VALIDATION_SEED)
         rounds.append({"name": f"dagger{r + 1}", **score})
         if (score["success_rate"] > best["success_rate"]
                 or (score["success_rate"] == best["success_rate"]
@@ -67,6 +68,8 @@ def main() -> int:
     ap.add_argument("--seeds", default="0,1000,2000")
     ap.add_argument("--budget-seconds", type=int, default=600)
     ap.add_argument("--out", default="artifacts/stability_grid.json")
+    ap.add_argument("--validation-episodes", type=int, default=EPISODES)
+    ap.add_argument("--held-out-episodes", type=int, default=EPISODES)
     ap.add_argument("--weights-dir", default="artifacts/grid")
     args = ap.parse_args()
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
@@ -74,7 +77,9 @@ def main() -> int:
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
 
     grid = {"validation_seed": VALIDATION_SEED, "held_out_seed": HELD_OUT_SEED,
-            "episodes": EPISODES, "configs": {}, "chosen": None, "held_out": None}
+            "episodes": EPISODES, "validation_episodes": args.validation_episodes,
+            "held_out_episodes": args.held_out_episodes, "configs": {}, "chosen": None,
+            "held_out": None}
     if os.path.exists(args.out):
         with open(args.out, encoding="utf-8") as fh:
             grid = json.load(fh)
@@ -92,7 +97,7 @@ def main() -> int:
                     json.dump(grid, fh, indent=2, sort_keys=True)
                 return 0
             t0 = time.time()
-            params, norm, report = train_once(epochs, seed_offset)
+            params, norm, report = train_once(epochs, seed_offset, validation_episodes=args.validation_episodes)
             policy_module.save(os.path.join(args.weights_dir, key + ".npz"), params, norm)
             grid["configs"][key] = {
                 "epochs": epochs,
@@ -112,7 +117,7 @@ def main() -> int:
         grid["chosen"] = best_key
         if grid["held_out"] is None or grid["held_out"].get("config") != best_key:
             params, norm, _ = policy_module.load(os.path.join(args.weights_dir, best_key + ".npz"))
-            result = train_bc.evaluate(params, norm, EPISODES, HELD_OUT_SEED)
+            result = train_bc.evaluate(params, norm, args.held_out_episodes, HELD_OUT_SEED)
             grid["held_out"] = {"config": best_key, **result}
             print("held out:", grid["held_out"], flush=True)
         with open(args.out, "w", encoding="utf-8") as fh:
