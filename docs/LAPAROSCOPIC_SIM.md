@@ -122,6 +122,19 @@ Widened to 40 held-out episodes (seeds 600-639), the chosen checkpoint scores
 **32/40 (80 per cent)**, mean placement error 6.78 mm, median 200 steps, against
 the shipped artifact's **35/40 (87.5 per cent)** and 2.29 mm on the same block.
 
+### The wider validation block, same answer
+
+Re-run with a validation block twice the size (seeds 400-439, 40 episodes), the
+same configuration wins: 120 epochs at seed offset 1000, 27/40 on validation
+(67.5 per cent, 5.07 mm), ahead of 80/0 at 25/40, 160/1000 at 18/40, 160/2000 at
+14/40, 120/2000 at 9/40, 120/0 at 5/40, 160/0 at 4/40, 80/1000 at 2/40 and
+80/2000 at 1/40. Its held-out score is unchanged at 32/40, because the held-out
+block was never consulted either time.
+
+That the choice survived a doubled validation block is the useful part: the
+configuration is not an artefact of a 20-episode sample, even though the
+selection over nine configurations still flatters whichever one wins.
+
 Read the three limits with it. Twenty episodes was a small block, and even at 40
 the interval around 32/40 is roughly 64 to 90 per cent and around 35/40 roughly
 73 to 95 per cent - the two overlap, so the pipeline has caught up with the
