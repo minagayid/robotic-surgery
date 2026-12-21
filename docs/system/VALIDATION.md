@@ -66,31 +66,45 @@ supervisor.
 and five tip positions with each degradation applied. Results, ten trials per
 case:
 
-| Case | Valid | Mean error | Max error | Notes |
+| Case | Valid | Raw mean / max | Corrected mean / max | Notes |
 |---|---|---|---|---|
-| clean | 10/10 | 0.17 mm | 0.29 mm | baseline |
-| Gaussian noise, sigma 8 | 10/10 | 0.17 mm | 0.29 mm | unchanged |
-| Gaussian noise, sigma 20 | 10/10 | 0.18 mm | 0.29 mm | unchanged |
-| Box blur, radius 1 | 10/10 | 0.17 mm | 0.29 mm | unchanged |
-| Box blur, radius 2 | 10/10 | 0.16 mm | 0.29 mm | unchanged |
-| Lighting gradient 30% | 10/10 | 0.17 mm | 0.29 mm | adaptive threshold absorbs it |
-| Lighting gradient 60% | 10/10 | 0.29 mm | 1.29 mm | worst corner starts to clip |
-| Vignette 40% | 10/10 | 0.17 mm | 0.29 mm | unchanged |
-| Barrel distortion k=0.10 | 10/10 | 0.78 mm | 1.21 mm | homography cannot model distortion |
-| Barrel distortion k=0.20 | 10/10 | 1.30 mm | 1.99 mm | degrades as expected |
-| Corner marker half covered | 0/10 | - | - | fails closed: registration invalid |
-| Tip marker covered | 0/10 | - | - | fails closed: tip not found |
+| clean | 10/10 | 0.17 / 0.29 mm | 0.19 / 0.36 mm | correction fitted on a clean frame changes little |
+| Gaussian noise, sigma 8 | 10/10 | 0.17 / 0.29 mm | 0.19 / 0.36 mm | unchanged |
+| Gaussian noise, sigma 20 | 10/10 | 0.18 / 0.29 mm | 0.19 / 0.35 mm | unchanged |
+| Box blur, radius 1 | 10/10 | 0.17 / 0.29 mm | 0.19 / 0.36 mm | unchanged |
+| Box blur, radius 2 | 10/10 | 0.16 / 0.29 mm | 0.18 / 0.35 mm | unchanged |
+| Lighting gradient 30% | 10/10 | 0.17 / 0.29 mm | 0.19 / 0.36 mm | adaptive threshold absorbs it |
+| Lighting gradient 60% | 10/10 | 0.29 / 1.29 mm | 0.30 / 1.28 mm | the darkest corner starts to clip |
+| Vignette 40% | 10/10 | 0.17 / 0.29 mm | 0.19 / 0.36 mm | unchanged |
+| Barrel distortion k=0.10 | 10/10 | 0.78 / 1.21 mm | 0.26 / 0.41 mm | one radial term |
+| Barrel distortion k=0.20 | 10/10 | 1.30 / 1.99 mm | 0.21 / 0.44 mm | one radial term |
+| Corner marker half covered | 0/10 | fails closed | fails closed | registration invalid |
+| Tip marker covered | 0/10 | fails closed | fails closed | tip not found |
 
-Two changes came out of this: the dark threshold is now tied to the page's own
-white level instead of a fixed 80, which is what makes the uneven-lighting cases
-survive; and dark markers must be neutral in colour, so the blue keep-out print
-is not mistaken for a corner.
+The correction is one radial coefficient fitted on the nine printed features (four
+corners, the direction bar, four keep-out box corners), followed by a
+least-squares homography, then the same model applied to the tracked tip
+(`robotic_surgery/surgical/distortion.py`, `python -m robotic_surgery
+robustness`). A single term takes the k=0.20 case from 1.3 mm mean and 2.0 mm
+worst to 0.21 mm mean and 0.44 mm worst, which is inside the accuracy the rest
+of the stack assumes.
 
-The honest reading: the tracker tolerates noise, blur, vignetting and moderate
-uneven light, degrades smoothly with lens distortion, and fails closed when a
-marker is lost. It has not seen a photograph. Lens distortion at k=0.2 already
-costs 2 mm, so a real camera will need either a distortion model or a
-calibration step; that is a finding, not a surprise to discover after printing.
+Two changes came out of the degradation work: the dark threshold follows the
+page's own white level instead of a fixed 80, which is what lets uneven light
+through; and dark markers must be neutral in colour, so the blue keep-out print
+is not read as a corner.
+
+## What these numbers are measured against
+
+Every number above is measured against **synthetic degradation of a rendered
+sheet**: a synthetic camera homography, synthetic noise, synthetic blur,
+synthetic lens distortion, synthetic occlusion. There is no photograph in this
+table, no real lens, no real printer and no real light. The numbers say how the
+algorithm behaves when its input is degraded in modelled ways; they do not say
+how a phone camera behaves.
+
+When a real photograph is run, its results belong beside this table, in their own
+rows, not in place of it. Both columns stay.
 
 ## The printable target
 

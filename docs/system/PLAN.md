@@ -45,9 +45,11 @@ photograph of a printed sheet.
 PDF at exact millimetres with a 100 mm scale check
 (`scripts/make_phantom_target.py`), and the tracker has been run against
 degraded synthetic images: noise, blur, uneven light, vignetting, lens
-distortion, and occluded markers. It holds under noise, blur and light, degrades
-with distortion, and fails closed when a marker is lost. None of that is a
-photograph, and nothing here claims camera readiness.
+distortion, and occluded markers. It holds under noise, blur and light, fails closed when a marker is lost, and a
+single radial correction fitted on the printed features brings a strongly
+distorted frame back to 0.21 mm mean and 0.44 mm worst. None of that is a
+photograph, and nothing here claims camera readiness; the photo path is ready to
+run the same correction on the first real image.
 
 **Next milestone: real pose input on a phantom.** A free camera (phone or
 webcam), a printed fiducial target on a phantom, point-set registration, and a

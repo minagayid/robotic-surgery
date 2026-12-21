@@ -127,7 +127,8 @@ def main(argv: list[str] | None = None) -> int:
             for case in report["cases"]:
                 print(
                     f"{case['case']:<18} valid {case['valid']}/{case['trials']}  "
-                    f"mean {case['mean_error_mm']} mm  max {case['max_error_mm']} mm  "
+                    f"raw mean {case['mean_error_mm']} max {case['max_error_mm']} mm  "
+                    f"corrected mean {case['corrected_mean_error_mm']} max {case['corrected_max_error_mm']} mm  "
                     f"{','.join(case['failure_reasons'])}"
                 )
             print(report["note"])

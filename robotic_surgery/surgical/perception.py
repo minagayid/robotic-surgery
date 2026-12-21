@@ -446,7 +446,9 @@ class TrackedTip:
         }
 
 
-def track_tip(image: Image, target: FiducialTarget, *, min_area: int = 12) -> TrackedTip:
+def track_tip(image: Image, target: FiducialTarget, *, min_area: int = 12, calibration=None) -> TrackedTip:
+    if calibration is not None:
+        return _track_calibrated(image, target, calibration, min_area=min_area)
     """Detect the tip marker and project it onto the phantom plane."""
     registration = register(image, target)
     if not registration.valid:
@@ -469,6 +471,20 @@ def track_tip(image: Image, target: FiducialTarget, *, min_area: int = 12) -> Tr
         return TrackedTip(False, x_mm, y_mm, 0.0, "tip_outside_target", registration)
     confidence = max(0.0, min(1.0, 1.0 - registration.reprojection_error_mm / 3.0))
     return TrackedTip(True, x_mm, y_mm, confidence, "", registration)
+
+
+def _track_calibrated(image: Image, target: FiducialTarget, calibration, *, min_area: int = 12) -> TrackedTip:
+    markers = find_blobs(image, "red", min_area=min_area, max_blobs=8)
+    if not markers:
+        return TrackedTip(False, reason="tip_marker_not_found")
+    if len(markers) > 1 and markers[1].area > 0.5 * markers[0].area:
+        return TrackedTip(False, reason="ambiguous_tip_marker")
+    marker = markers[0]
+    x_mm, y_mm = calibration.to_plane((marker.centroid_x, marker.centroid_y))
+    inside = 0.0 <= x_mm <= target.width_mm and 0.0 <= y_mm <= target.height_mm
+    if not inside:
+        return TrackedTip(False, x_mm, y_mm, 0.0, "tip_outside_target")
+    return TrackedTip(True, x_mm, y_mm, 1.0, "", None)
 
 
 # ------------------------------------------------------------- robot mapping

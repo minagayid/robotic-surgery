@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
 from .perception import FiducialTarget, Image, apply_homography, homography, track_tip
+from .distortion import calibrate as calibrate_radial
 from .phantom import CameraView, render_phantom
 
 Color = tuple[int, int, int]
@@ -146,6 +147,7 @@ class RobustnessResult:
     valid: int
     failures: list[str]
     errors_mm: list[float]
+    corrected_errors_mm: list[float] = field(default_factory=list)
 
     @property
     def fail_closed(self) -> int:
@@ -167,6 +169,8 @@ class RobustnessResult:
             "p95_error_mm": round(percentile(0.95), 3) if ordered else None,
             "max_error_mm": round(ordered[-1], 3) if ordered else None,
             "failure_reasons": sorted(set(self.failures)),
+            "corrected_mean_error_mm": round(sum(self.corrected_errors_mm) / len(self.corrected_errors_mm), 3) if self.corrected_errors_mm else None,
+            "corrected_max_error_mm": round(max(self.corrected_errors_mm), 3) if self.corrected_errors_mm else None,
         }
 
 
@@ -234,6 +238,7 @@ def run_robustness(
     results: list[RobustnessResult] = []
     for case in cases:
         errors: list[float] = []
+        corrected: list[float] = []
         failures: list[str] = []
         valid = 0
         for view in views:
@@ -245,7 +250,16 @@ def run_robustness(
                     errors.append(math.dist((tracked.x_mm, tracked.y_mm), tip))
                 else:
                     failures.append(tracked.reason)
-        results.append(RobustnessResult(case.name, len(views) * len(tips), valid, failures, errors))
+                # The same frame with a one-parameter radial correction fitted on
+                # the printed target, to show what the calibration buys.
+                try:
+                    calibration = calibrate_radial(image, target)
+                    fixed = track_tip(image, target, calibration=calibration)
+                except ValueError:
+                    continue
+                if fixed.valid:
+                    corrected.append(math.dist((fixed.x_mm, fixed.y_mm), tip))
+        results.append(RobustnessResult(case.name, len(views) * len(tips), valid, failures, errors, corrected))
     return results
 
 

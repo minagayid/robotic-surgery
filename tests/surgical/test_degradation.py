@@ -71,6 +71,32 @@ class RobustnessTests(unittest.TestCase):
         self.assertLess(summary["max_error_mm"], 1.0)
 
 
+class DistortionCorrectionTests(unittest.TestCase):
+    def test_one_parameter_correction_recovers_the_tip(self) -> None:
+        from robotic_surgery.surgical.degradation import barrel_distortion
+        from robotic_surgery.surgical.distortion import calibrate
+        from robotic_surgery.surgical.perception import track_tip
+
+        target = FiducialTarget()
+        view = DEFAULT_VIEWS[0]
+        tip = (82.0, 30.0)
+        distorted = barrel_distortion(render_phantom(target, view, tip), 0.20)
+        raw = track_tip(distorted, target)
+        self.assertTrue(raw.valid)
+        self.assertGreater(math.dist((raw.x_mm, raw.y_mm), tip), 0.5)
+        calibration = calibrate(distorted, target)
+        corrected = track_tip(distorted, target, calibration=calibration)
+        self.assertTrue(corrected.valid)
+        self.assertLess(math.dist((corrected.x_mm, corrected.y_mm), tip), 0.6)
+        self.assertLess(calibration.rms_residual_px, 2.0)
+
+    def test_clean_image_needs_little_correction(self) -> None:
+        from robotic_surgery.surgical.distortion import calibrate
+
+        calibration = calibrate(rendered(), FiducialTarget())
+        self.assertLess(abs(calibration.k), 0.05)
+
+
 class PrintableTargetTests(unittest.TestCase):
     def test_pdf_is_generated_with_the_expected_page_size(self) -> None:
         import importlib.util
