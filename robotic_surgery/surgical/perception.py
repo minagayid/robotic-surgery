@@ -445,6 +445,90 @@ def _point_segment_distance(px: float, py: float, x1: float, y1: float, x2: floa
     return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 
 
+# Every refusal above is written for whoever has to act on it. The reason codes
+# are the machine's language; the hints are the sentence the person holding the
+# phone can read and do something about, which is what decides whether we get a
+# usable photo on the first try or the third.
+REFUSAL_HINTS: dict[str, str] = {
+    # A registration failure says the corners could not be read, not why: a page
+    # too far away and a page with a corner cut off look the same to the detector,
+    # so the sentence names the action that fixes either one instead of guessing.
+    "fewer than four corner markers in view": (
+        "The four corner squares could not be read. Fill the picture with the whole page, flat and evenly lit, and retake."
+    ),
+    "target not fully in view or a marker is occluded": (
+        "A corner square could not be read. Keep the whole page inside the picture, fill as much of it as you can, and keep fingers and shadows off the corners."
+    ),
+    "orientation bar not found": (
+        "The page could not be matched to the target. Check it is the 120 x 90 mm sheet printed at 100%, lying flat, and retake."
+    ),
+    "sheet_too_small_in_frame": (
+        "The page is too far away. Move the phone closer so the page fills more of the picture."
+    ),
+    "view_too_oblique": (
+        "The photo is taken at too much of an angle. Hold the phone flat above the page, looking straight down."
+    ),
+    "target_near_frame_edge": (
+        "The page is touching the edge of the picture. Leave a margin of background around the whole sheet."
+    ),
+    "feature_residual_too_high": (
+        "The printed squares do not line up with the target. Check the page is flat and printed at 100% with no scaling."
+    ),
+    "lens_distortion_detected": (
+        "The phone lens is bending the page. Retake from further back so the page fills the picture, or use the main camera."
+    ),
+    "tip_marker_not_found": (
+        "No red dot found. Put one small red dot in the middle of the blue box, in good light."
+    ),
+    "ambiguous_tip_marker": (
+        "More than one red mark is visible. Use a single red dot and keep other red objects out of the picture."
+    ),
+    "tip_outside_target": (
+        "The red dot reads as outside the page. Check that it sits inside the middle box."
+    ),
+}
+
+# The first problem a person should fix: fixing a far-away page also fixes most
+# of what follows from it, so the order runs from the frame outwards.
+_HINT_ORDER: tuple[str, ...] = (
+    "fewer than four corner markers in view",
+    "target not fully in view or a marker is occluded",
+    "orientation bar not found",
+    "sheet_too_small_in_frame",
+    "target_near_frame_edge",
+    "view_too_oblique",
+    "lens_distortion_detected",
+    "feature_residual_too_high",
+    "tip_marker_not_found",
+    "ambiguous_tip_marker",
+    "tip_outside_target",
+)
+
+_REASON_WRAPPERS = ("tracking_invalid:", "registration_invalid:", "quality:", "registration:")
+
+
+def _hint_key(reason: str) -> str:
+    """Strip the wrapper prefixes and any numeric suffix from one reason."""
+    text = reason.strip()
+    stripped = True
+    while stripped:
+        stripped = False
+        for prefix in _REASON_WRAPPERS:
+            if text.startswith(prefix):
+                text = text[len(prefix) :]
+                stripped = True
+    return text.split(":", 1)[0].strip()
+
+
+def explain(reason: str) -> str:
+    """Turn a refusal reason into one plain sentence, or "" if it is not one we know."""
+    keys = [_hint_key(part) for part in reason.split(",") if part.strip()]
+    for key in _HINT_ORDER:
+        if key in keys:
+            return REFUSAL_HINTS[key]
+    return ""
+
+
 @dataclass(frozen=True)
 class QualityReport:
     """Why a frame can or cannot be trusted as a pose."""
@@ -458,10 +542,16 @@ class QualityReport:
     corners: int
     distortion_k: float = 0.0
 
+    @property
+    def message(self) -> str:
+        """What to tell the person who took the photo, or "" when the frame is fine."""
+        return explain(",".join(self.reasons)) if not self.ok else ""
+
     def to_dict(self) -> dict[str, object]:
         return {
             "ok": self.ok,
             "reasons": list(self.reasons),
+            "message": self.message,
             "quad_area_fraction": round(self.quad_area_fraction, 4),
             "side_ratio": round(self.side_ratio, 3),
             "border_margin_px": round(self.border_margin_px, 2),
@@ -575,6 +665,11 @@ class TrackedTip:
     reason: str = ""
     registration: Registration | None = None
 
+    @property
+    def message(self) -> str:
+        """Plain-language version of the refusal, for whoever took the photo."""
+        return explain(self.reason) if not self.valid else ""
+
     def to_dict(self) -> dict[str, object]:
         return {
             "valid": self.valid,
@@ -582,6 +677,7 @@ class TrackedTip:
             "y_mm": round(self.y_mm, 3),
             "confidence": round(self.confidence, 3),
             "reason": self.reason,
+            "message": self.message,
             "registration": self.registration.to_dict() if self.registration else None,
         }
 

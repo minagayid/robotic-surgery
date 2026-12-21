@@ -133,9 +133,12 @@ def main(argv: list[str] | None = None) -> int:
             calibration = None
         raw = track_tip(image, target)
         corrected = track_tip(image, target, calibration=calibration) if calibration else None
+        pose = corrected or raw
         payload = {
             "image": args.image,
             "size": [image.width, image.height],
+            "usable": pose.valid,
+            "message": pose.message,
             "quality": quality.to_dict(),
             "calibration": calibration.to_dict() if calibration else None,
             "pose_raw": raw.to_dict(),
@@ -145,8 +148,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             print(json.dumps(payload, separators=(",", ":")))
         else:
+            if pose.valid:
+                print(f"Pose read from the photo: {pose.x_mm:.2f}, {pose.y_mm:.2f} mm on the page.")
+                print(f"The red dot should read {target.keep_out_center_mm[0]:.0f}, {target.keep_out_center_mm[1]:.0f} mm if it was centred in the box.")
+            else:
+                print("This photo cannot be used as a measurement.")
+                if pose.message:
+                    print(f"  {pose.message}")
+            print()
             print(json.dumps(payload, indent=2))
-        return 0 if (corrected or raw).valid else 2
+        return 0 if pose.valid else 2
     if args.command == "robustness":
         from .surgical.degradation import run_robustness, summarize
 

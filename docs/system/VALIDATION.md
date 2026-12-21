@@ -108,6 +108,13 @@ frame before it returns one (`perception.assess`):
 | the printed features do not fit the target | `feature_residual_too_high:Npx` |
 | a residual that one radial term explains (fitted |k| > 0.03) | `lens_distortion_detected:k` |
 
+Every refusal also carries a plain sentence for the person holding the phone
+(`TrackedTip.message`, printed by the `photo` command), because a reason code
+decides nothing on its own. The sentences name an action rather than a cause: a
+page too far away and a page with a corner cut off look the same to the
+detector, so the message says to fill the picture with the whole page instead of
+guessing which of the two happened. The machine reasons above stay in the JSON.
+
 The last two are what stop a confident wrong millimetre: an uncorrected distorted
 frame is refused outright, and the same frame passes only when the fitted radial
 correction is applied. Occluded markers and off-frame sheets fail closed in every

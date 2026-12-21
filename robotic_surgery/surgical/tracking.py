@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass, field
 
 from .linalg import Transform, Vec3, distance, normalize, sub
-from .perception import FiducialTarget, Image, PhantomCalibration, TrackedTip, track_tip
+from .perception import FiducialTarget, Image, PhantomCalibration, TrackedTip, explain, track_tip
 from .robot import RobotModel
 from .supervisor import Command, CommandDecision, SurgicalSupervisor, SystemState
 
@@ -57,6 +57,11 @@ class TrackedState:
     def usable(self) -> bool:
         return self.state is not None and self.tracked.valid
 
+    @property
+    def message(self) -> str:
+        """Plain-language version of why the state is unusable, if it is."""
+        return explain(self.reason) if not self.usable else ""
+
     def to_dict(self) -> dict[str, object]:
         return {
             "tracked": self.tracked.to_dict(),
@@ -64,6 +69,7 @@ class TrackedState:
             "joints": list(self.joints) if self.joints else None,
             "usable": self.usable,
             "reason": self.reason,
+            "message": self.message,
         }
 
 

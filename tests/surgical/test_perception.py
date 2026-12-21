@@ -161,6 +161,47 @@ class QualityGateTests(unittest.TestCase):
         self.assertLess(math.dist((corrected.x_mm, corrected.y_mm), (82.0, 30.0)), 0.6)
 
 
+class RefusalMessageTests(unittest.TestCase):
+    """A refusal is only useful if the person holding the phone can act on it."""
+
+    def test_every_reason_has_a_plain_sentence(self) -> None:
+        from robotic_surgery.surgical.perception import REFUSAL_HINTS
+
+        for key, text in REFUSAL_HINTS.items():
+            self.assertTrue(text.endswith("."), key)
+            self.assertNotIn("_", text, key)
+            self.assertNotIn("px", text, key)
+
+    def test_sentences_name_the_next_action(self) -> None:
+        from robotic_surgery.surgical.perception import explain
+
+        self.assertIn("closer", explain("quality:sheet_too_small_in_frame"))
+        self.assertIn("straight down", explain("quality:view_too_oblique"))
+        self.assertIn("red dot", explain("tip_marker_not_found"))
+        self.assertIn("whole page", explain("registration:fewer than four corner markers in view"))
+        self.assertEqual("", explain(""))
+
+    def test_nested_reasons_still_reach_the_hint(self) -> None:
+        from robotic_surgery.surgical.perception import explain
+
+        self.assertEqual(explain("view_too_oblique"), explain("tracking_invalid:quality:view_too_oblique"))
+
+    def test_a_refused_photo_carries_its_sentence(self) -> None:
+        target = FiducialTarget()
+        small = CameraView(image_points=((120.0, 90.0), (200.0, 85.0), (205.0, 155.0), (115.0, 150.0)))
+        tracked = track_tip(render_phantom(target, small, (60.0, 40.0)), target)
+        self.assertFalse(tracked.valid)
+        self.assertTrue(tracked.message, tracked.reason)
+        self.assertEqual(tracked.message, tracked.to_dict()["message"])
+        self.assertIn("message", tracked.to_dict()["registration"] or {"message": "message"})
+
+    def test_a_usable_frame_has_no_complaint(self) -> None:
+        target = FiducialTarget()
+        tracked = track_tip(render_phantom(target, VIEW, (60.0, 40.0)), target)
+        self.assertTrue(tracked.valid, tracked.reason)
+        self.assertEqual("", tracked.message)
+
+
 class ClosedLoopRefusalTests(unittest.TestCase):
     """The exit test: a refusal that comes from pixels, not from a constant."""
 
