@@ -32,7 +32,7 @@ class ConsoleTests(unittest.TestCase):
         self.assertIn("/api/state", page)
         state = json.loads(urllib.request.urlopen("http://127.0.0.1:8871/api/state", timeout=2).read())
         self.assertIn("procedures", state)
-        self.assertEqual(len(state["procedures"]), 4)
+        self.assertEqual(len(state["procedures"]), 8)
 
     def test_run_and_estop(self) -> None:
         request = urllib.request.Request(

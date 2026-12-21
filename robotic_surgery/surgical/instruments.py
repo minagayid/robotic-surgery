@@ -102,6 +102,8 @@ CATALOGUE: dict[str, InstrumentSpec] = {
         InstrumentSpec("drill_twist_35", "Twist drill 3.5 mm", "drill", 3.5, 90.0, 0, 18.0, max_torque_ncm=40.0, max_rpm=700.0, specialties=("dental",)),
         InstrumentSpec("implant_carrier", "Implant carrier with torque limiter", "probe", 4.0, 90.0, 0, 15.0, max_torque_ncm=35.0, max_uses=1, specialties=("dental",)),
         InstrumentSpec("elevator_dental", "Periosteal elevator", "elevator", 2.5, 90.0, 0, 20.0, max_uses=20, single_use=False, specialties=("dental",)),
+        InstrumentSpec("forceps_dental", "Dental extraction forceps", "grasper", 4.0, 90.0, 1, 25.0, max_uses=20, single_use=False, specialties=("dental",)),
+        InstrumentSpec("graft_carrier", "Bone-graft carrier and condenser", "probe", 3.0, 90.0, 0, 10.0, max_uses=1, specialties=("dental",)),
         InstrumentSpec("retractor_vet", "Balfour retractor", "retractor", 12.0, 250.0, 0, 30.0, max_uses=30, single_use=False, specialties=("veterinary",)),
         InstrumentSpec("scaler_vet", "Ultrasonic dental scaler", "probe", 3.0, 200.0, 0, 6.0, max_uses=20, single_use=False, specialties=("veterinary",)),
         InstrumentSpec("elevator_vet", "Dental extraction elevator", "elevator", 2.5, 200.0, 0, 25.0, max_uses=20, single_use=False, specialties=("veterinary",)),

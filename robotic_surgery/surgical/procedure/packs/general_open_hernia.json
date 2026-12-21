@@ -1,0 +1,408 @@
+{
+  "schema_version": 1,
+  "procedure_id": "general_open_hernia",
+  "name": "Open inguinal hernia repair (simulated)",
+  "specialty": "general",
+  "species": "human",
+  "anatomy": "inguinal canal",
+  "intended_use": "Simulated open (non-laparoscopic) inguinal hernia repair: open access, sac dissection and reduction, mesh placement, layered closure with suture, and accounting. Exercises the open-instrument path rather than the endoscopic one.",
+  "autonomy_ceiling": "S2",
+  "limits": {
+    "max_tip_force_n": 18.0,
+    "max_energy_w": 40.0,
+    "max_rpm": 0.0,
+    "max_speed_mps": 0.02
+  },
+  "instruments": [
+    "grasper_maryland_5",
+    "scissors_mono_5",
+    "needle_driver_5",
+    "suction_irrigation_5"
+  ],
+  "fixtures": [
+    {
+      "type": "sphere",
+      "id": "cord_structures",
+      "center": [
+        0.175,
+        0.016,
+        -0.004
+      ],
+      "radius_m": 0.004
+    }
+  ],
+  "tissue": [
+    {
+      "name": "skin_and_fat",
+      "center": [
+        0.15,
+        0.0,
+        0.0
+      ],
+      "radius_m": 0.018,
+      "stiffness_n_per_m": 180.0,
+      "kind": "soft_tissue"
+    },
+    {
+      "name": "hernia_sac",
+      "center": [
+        0.168,
+        0.01,
+        0.008
+      ],
+      "radius_m": 0.012,
+      "stiffness_n_per_m": 220.0,
+      "kind": "organ"
+    },
+    {
+      "name": "cord_structures",
+      "center": [
+        0.175,
+        0.016,
+        -0.004
+      ],
+      "radius_m": 0.004,
+      "stiffness_n_per_m": 800.0,
+      "kind": "vessel"
+    }
+  ],
+  "phases": [
+    {
+      "id": "preop",
+      "title": "Pre-operative checks and briefing",
+      "allowed_instruments": [],
+      "required_interlocks": [
+        "consent_verified",
+        "site_marked",
+        "team_brief",
+        "anesthesia_ack",
+        "vte_prophylaxis",
+        "antibiotic_prophylaxis",
+        "counts_baseline"
+      ],
+      "steps": [
+        {
+          "id": "check_consent",
+          "title": "Verify consent and procedure matching",
+          "kind": "check",
+          "check": "consent_verified",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_site",
+          "title": "Verify site marking",
+          "kind": "check",
+          "check": "site_marked",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_brief",
+          "title": "Team brief and conversion plan",
+          "kind": "check",
+          "check": "team_brief",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_anesthesia",
+          "title": "Anesthesia readiness acknowledged",
+          "kind": "check",
+          "check": "anesthesia_ack",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_vte",
+          "title": "VTE prophylaxis given",
+          "kind": "check",
+          "check": "vte_prophylaxis",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_antibiotics",
+          "title": "Antibiotic prophylaxis given",
+          "kind": "check",
+          "check": "antibiotic_prophylaxis",
+          "autonomy": "S1"
+        },
+        {
+          "id": "baseline_count",
+          "title": "Baseline instrument and swab count",
+          "kind": "check",
+          "check": "counts_baseline",
+          "autonomy": "S1"
+        },
+        {
+          "id": "surgical_pause",
+          "title": "Operating surgeon confirms the pause",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "title": "Open access",
+      "allowed_instruments": [
+        "scissors_mono_5",
+        "grasper_maryland_5",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack"
+      ],
+      "steps": [
+        {
+          "id": "position_scalpel",
+          "title": "Position the cutting instrument at the skin crease",
+          "kind": "move",
+          "instrument": "scissors_mono_5",
+          "target": [
+            0.148,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "incise_skin",
+          "title": "Open the skin and subcutaneous layer",
+          "kind": "energy",
+          "instrument": "scissors_mono_5",
+          "energy_w": 25.0,
+          "duration_s": 1.2,
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "develop_plane",
+          "title": "Develop the plane down to the external oblique",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.158,
+            0.006,
+            0.004
+          ],
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "access_confirmed",
+          "title": "Surgeon confirms the canal is exposed",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "sac",
+      "title": "Sac dissection and reduction",
+      "allowed_instruments": [
+        "grasper_maryland_5",
+        "scissors_mono_5",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack"
+      ],
+      "steps": [
+        {
+          "id": "grasp_sac",
+          "title": "Grasp the hernia sac",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.166,
+            0.01,
+            0.008
+          ],
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "dissect_sac",
+          "title": "Dissect the sac from the cord structures",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.17,
+            0.012,
+            0.006
+          ],
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "divide_sac",
+          "title": "Divide the sac at its neck",
+          "kind": "energy",
+          "instrument": "scissors_mono_5",
+          "energy_w": 25.0,
+          "duration_s": 0.8,
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "sac_confirmed",
+          "title": "Surgeon confirms the sac is reduced",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "repair",
+      "title": "Mesh placement",
+      "allowed_instruments": [
+        "grasper_maryland_5",
+        "needle_driver_5"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack"
+      ],
+      "steps": [
+        {
+          "id": "position_mesh",
+          "title": "Position the mesh over the posterior wall",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.17,
+            0.01,
+            0.002
+          ],
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "spread_mesh",
+          "title": "Spread the mesh across the defect",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.172,
+            0.014,
+            0.0
+          ],
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "mesh_note",
+          "title": "Mesh fixation is simulated; the patient model has no mesh",
+          "kind": "complete",
+          "autonomy": "S1"
+        },
+        {
+          "id": "mesh_confirmed",
+          "title": "Surgeon confirms mesh position",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "closure",
+      "title": "Layered closure and accounting",
+      "allowed_instruments": [
+        "needle_driver_5",
+        "grasper_maryland_5",
+        "scissors_mono_5",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack"
+      ],
+      "steps": [
+        {
+          "id": "suture_deep",
+          "title": "Place the deep sutures",
+          "kind": "move",
+          "instrument": "needle_driver_5",
+          "target": [
+            0.168,
+            0.01,
+            0.0
+          ],
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "suture_skin",
+          "title": "Close the skin",
+          "kind": "move",
+          "instrument": "needle_driver_5",
+          "target": [
+            0.152,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "cut_suture",
+          "title": "Cut the suture ends",
+          "kind": "move",
+          "instrument": "scissors_mono_5",
+          "target": [
+            0.154,
+            0.002,
+            0.0
+          ],
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "irrigate",
+          "title": "Irrigate the wound before closure",
+          "kind": "move",
+          "instrument": "suction_irrigation_5",
+          "target": [
+            0.155,
+            0.002,
+            0.0
+          ],
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_needle_driver",
+          "title": "Withdraw the needle driver",
+          "kind": "retract",
+          "instrument": "needle_driver_5",
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_scissors",
+          "title": "Withdraw the scissors",
+          "kind": "retract",
+          "instrument": "scissors_mono_5",
+          "force_limit_n": 4.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_grasper",
+          "title": "Withdraw the grasper",
+          "kind": "retract",
+          "instrument": "grasper_maryland_5",
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "final_count",
+          "title": "Final instrument and swab count",
+          "kind": "count",
+          "autonomy": "S1"
+        },
+        {
+          "id": "case_closed",
+          "title": "Procedure complete and handoff recorded",
+          "kind": "complete",
+          "autonomy": "S1"
+        }
+      ]
+    }
+  ]
+}

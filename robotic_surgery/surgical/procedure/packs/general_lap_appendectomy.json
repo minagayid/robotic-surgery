@@ -1,0 +1,487 @@
+{
+  "schema_version": 1,
+  "procedure_id": "general_lap_appendectomy",
+  "name": "Laparoscopic appendectomy (simulated)",
+  "specialty": "general",
+  "species": "human",
+  "anatomy": "right iliac fossa",
+  "intended_use": "Simulated laparoscopic appendectomy: pre-operative checks, access, exposure of the appendix, mesoappendix division with bipolar energy, appendiceal base ligation and division, specimen retrieval, withdrawal and accounting.",
+  "autonomy_ceiling": "S2",
+  "limits": {
+    "max_tip_force_n": 12.0,
+    "max_energy_w": 60.0,
+    "max_rpm": 0.0,
+    "max_speed_mps": 0.03
+  },
+  "instruments": [
+    "camera_30_10",
+    "grasper_maryland_5",
+    "grasper_bipolar_5",
+    "scissors_mono_5",
+    "specimen_bag_12",
+    "suction_irrigation_5"
+  ],
+  "fixtures": [
+    {
+      "type": "sphere",
+      "id": "ileocolic_vessels",
+      "center": [
+        0.238,
+        0.03,
+        -0.004
+      ],
+      "radius_m": 0.003
+    }
+  ],
+  "tissue": [
+    {
+      "name": "caecum",
+      "center": [
+        0.245,
+        0.03,
+        0.01
+      ],
+      "radius_m": 0.02,
+      "stiffness_n_per_m": 400.0,
+      "kind": "organ"
+    },
+    {
+      "name": "appendix",
+      "center": [
+        0.235,
+        0.02,
+        0.005
+      ],
+      "radius_m": 0.008,
+      "stiffness_n_per_m": 450.0,
+      "kind": "organ"
+    },
+    {
+      "name": "ileocolic_vessels",
+      "center": [
+        0.238,
+        0.03,
+        -0.004
+      ],
+      "radius_m": 0.0025,
+      "stiffness_n_per_m": 1200.0,
+      "kind": "vessel"
+    },
+    {
+      "name": "abdominal_wall",
+      "center": [
+        0.1,
+        0.0,
+        0.0
+      ],
+      "radius_m": 0.02,
+      "stiffness_n_per_m": 900.0,
+      "kind": "wall"
+    }
+  ],
+  "phases": [
+    {
+      "id": "preop",
+      "title": "Pre-operative checks and briefing",
+      "allowed_instruments": [],
+      "required_interlocks": [
+        "consent_verified",
+        "site_marked",
+        "team_brief",
+        "anesthesia_ack",
+        "vte_prophylaxis",
+        "antibiotic_prophylaxis",
+        "counts_baseline"
+      ],
+      "steps": [
+        {
+          "id": "check_consent",
+          "title": "Verify consent and procedure matching",
+          "kind": "check",
+          "check": "consent_verified",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_site",
+          "title": "Verify site marking",
+          "kind": "check",
+          "check": "site_marked",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_brief",
+          "title": "Team brief and conversion plan",
+          "kind": "check",
+          "check": "team_brief",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_anesthesia",
+          "title": "Anesthesia readiness acknowledged",
+          "kind": "check",
+          "check": "anesthesia_ack",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_vte",
+          "title": "VTE prophylaxis given",
+          "kind": "check",
+          "check": "vte_prophylaxis",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_antibiotics",
+          "title": "Antibiotic prophylaxis given",
+          "kind": "check",
+          "check": "antibiotic_prophylaxis",
+          "autonomy": "S1"
+        },
+        {
+          "id": "baseline_count",
+          "title": "Baseline instrument and swab count",
+          "kind": "check",
+          "check": "counts_baseline",
+          "autonomy": "S1"
+        },
+        {
+          "id": "surgical_pause",
+          "title": "Operating surgeon confirms the pause",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "title": "Access and diagnostic survey",
+      "allowed_instruments": [
+        "camera_30_10",
+        "grasper_maryland_5"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack"
+      ],
+      "steps": [
+        {
+          "id": "insert_camera",
+          "title": "Advance the endoscope through the umbilical port",
+          "kind": "move",
+          "instrument": "camera_30_10",
+          "target": [
+            0.16,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 4.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "survey",
+          "title": "Survey the right iliac fossa",
+          "kind": "move",
+          "instrument": "camera_30_10",
+          "target": [
+            0.19,
+            0.02,
+            0.005
+          ],
+          "force_limit_n": 4.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "entry_confirmed",
+          "title": "Surgeon confirms safe entry",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "exposure",
+      "title": "Exposure of the appendix",
+      "allowed_instruments": [
+        "camera_30_10",
+        "grasper_maryland_5"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack"
+      ],
+      "steps": [
+        {
+          "id": "grasp_appendix",
+          "title": "Grasp the appendix and retract it toward the anterior wall",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.232,
+            0.018,
+            0.012
+          ],
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "expose_mesoappendix",
+          "title": "Expose the mesoappendix",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.236,
+            0.024,
+            0.014
+          ],
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "critical_view",
+          "title": "Surgeon confirms the base is exposed",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "dissection",
+      "title": "Mesoappendix division",
+      "allowed_instruments": [
+        "grasper_bipolar_5",
+        "scissors_mono_5",
+        "camera_30_10"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack"
+      ],
+      "steps": [
+        {
+          "id": "position_bipolar",
+          "title": "Position bipolar forceps on the mesoappendix",
+          "kind": "move",
+          "instrument": "grasper_bipolar_5",
+          "target": [
+            0.236,
+            0.024,
+            0.008
+          ],
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "coagulate_mesoappendix",
+          "title": "Bipolar coagulation of the mesoappendix",
+          "kind": "energy",
+          "instrument": "grasper_bipolar_5",
+          "energy_w": 30.0,
+          "duration_s": 1.0,
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "position_scissors",
+          "title": "Position scissors across the coagulated mesoappendix",
+          "kind": "move",
+          "instrument": "scissors_mono_5",
+          "target": [
+            0.237,
+            0.024,
+            0.006
+          ],
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "divide_mesoappendix",
+          "title": "Divide the mesoappendix",
+          "kind": "energy",
+          "instrument": "scissors_mono_5",
+          "energy_w": 35.0,
+          "duration_s": 0.8,
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        }
+      ]
+    },
+    {
+      "id": "base",
+      "title": "Appendiceal base ligation and division",
+      "allowed_instruments": [
+        "grasper_bipolar_5",
+        "scissors_mono_5",
+        "camera_30_10"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack"
+      ],
+      "steps": [
+        {
+          "id": "position_base",
+          "title": "Position bipolar forceps at the appendiceal base",
+          "kind": "move",
+          "instrument": "grasper_bipolar_5",
+          "target": [
+            0.231,
+            0.02,
+            0.006
+          ],
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "coagulate_base",
+          "title": "Coagulate the appendiceal base",
+          "kind": "energy",
+          "instrument": "grasper_bipolar_5",
+          "energy_w": 30.0,
+          "duration_s": 1.0,
+          "force_limit_n": 10.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "divide_base",
+          "title": "Divide the base distal to the coagulated zone",
+          "kind": "move",
+          "instrument": "scissors_mono_5",
+          "target": [
+            0.232,
+            0.021,
+            0.006
+          ],
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "divide_base_energy",
+          "title": "Complete the division",
+          "kind": "energy",
+          "instrument": "scissors_mono_5",
+          "energy_w": 30.0,
+          "duration_s": 0.6,
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "base_confirmed",
+          "title": "Surgeon confirms the base is secure",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "retrieval",
+      "title": "Specimen retrieval",
+      "allowed_instruments": [
+        "specimen_bag_12",
+        "camera_30_10"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack"
+      ],
+      "steps": [
+        {
+          "id": "introduce_bag",
+          "title": "Introduce the retrieval bag",
+          "kind": "move",
+          "instrument": "specimen_bag_12",
+          "target": [
+            0.19,
+            0.01,
+            0.005
+          ],
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "capture_specimen",
+          "title": "Capture the appendix in the bag",
+          "kind": "dwell",
+          "instrument": "specimen_bag_12",
+          "duration_s": 0.6,
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_bag",
+          "title": "Withdraw the bag through the port",
+          "kind": "retract",
+          "instrument": "specimen_bag_12",
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        }
+      ]
+    },
+    {
+      "id": "closure",
+      "title": "Irrigation, accounting, and closure",
+      "allowed_instruments": [
+        "camera_30_10",
+        "grasper_maryland_5",
+        "grasper_bipolar_5",
+        "scissors_mono_5",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack"
+      ],
+      "steps": [
+        {
+          "id": "irrigate",
+          "title": "Irrigate and aspirate the right iliac fossa",
+          "kind": "move",
+          "instrument": "suction_irrigation_5",
+          "target": [
+            0.23,
+            0.02,
+            0.006
+          ],
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_grasper",
+          "title": "Withdraw the grasper",
+          "kind": "retract",
+          "instrument": "grasper_maryland_5",
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_bipolar",
+          "title": "Withdraw the bipolar forceps",
+          "kind": "retract",
+          "instrument": "grasper_bipolar_5",
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_scissors",
+          "title": "Withdraw the scissors",
+          "kind": "retract",
+          "instrument": "scissors_mono_5",
+          "force_limit_n": 4.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "final_count",
+          "title": "Final instrument and swab count",
+          "kind": "count",
+          "autonomy": "S1"
+        },
+        {
+          "id": "withdraw_camera",
+          "title": "Withdraw the endoscope under direct vision",
+          "kind": "retract",
+          "instrument": "camera_30_10",
+          "force_limit_n": 3.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "case_closed",
+          "title": "Procedure complete and handoff recorded",
+          "kind": "complete",
+          "autonomy": "S1"
+        }
+      ]
+    }
+  ]
+}

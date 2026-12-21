@@ -34,7 +34,7 @@ Total: 157 tests, including the 70 pre-existing tests for the earlier runtime.
 
 ## Results
 
-All four packs complete end to end: 43, 26, 32 and 28 steps, 4,687 / 4,162 / 5,117 / 5,000+ supervisor decisions, peak contact force 2.84 / 1.80 / 2.33 / 7.83 N against caps of 12 / 20 / 25 / 25 N, counts reconciled, and 6 / 3 / 4 / 3 clinician checkpoints recorded.
+All eight packs complete end to end, with the supervisor gating every command: 43, 33, 28, 26, 23, 32, 32 and 28 steps; 2,525 to 5,714 supervisor decisions per case; peak contact force 1.68 to 7.83 N against per-procedure caps of 12 to 25 N; counts reconciled in every case; 3 to 6 clinician checkpoints per case.
 The soak keeps the trocar error at zero and force under the procedure cap.
 
 ## Pack consistency pass

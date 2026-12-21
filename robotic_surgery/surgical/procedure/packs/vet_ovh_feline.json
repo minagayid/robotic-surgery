@@ -1,0 +1,485 @@
+{
+  "schema_version": 1,
+  "procedure_id": "vet_ovh_feline",
+  "name": "Feline ovariohysterectomy (simulated)",
+  "specialty": "veterinary",
+  "species": "feline",
+  "anatomy": "midline abdomen, 3.5 kg patient",
+  "intended_use": "Simulated feline ovariohysterectomy at a smaller scale than the canine case: the same phases and controls on a shorter working envelope, used to check that the arm model and envelopes scale with patient size rather than being tuned for one animal.",
+  "autonomy_ceiling": "S2",
+  "limits": {
+    "max_tip_force_n": 25.0,
+    "max_energy_w": 40.0,
+    "max_rpm": 0.0,
+    "max_speed_mps": 0.015
+  },
+  "instruments": [
+    "camera_30_10",
+    "retractor_vet",
+    "grasper_maryland_5",
+    "grasper_bipolar_5",
+    "scissors_mono_5",
+    "specimen_bag_12",
+    "suction_irrigation_5"
+  ],
+  "fixtures": [
+    {
+      "type": "sphere",
+      "id": "left_ureter",
+      "center": [
+        0.18,
+        0.0,
+        -0.0072
+      ],
+      "radius_m": 0.00216
+    },
+    {
+      "type": "plane",
+      "id": "abdominal_wall",
+      "point": [
+        0.072,
+        0.0,
+        0.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "tissue": [
+    {
+      "name": "uterus",
+      "center": [
+        0.1764,
+        0.0108,
+        0.0
+      ],
+      "radius_m": 0.00864,
+      "stiffness_n_per_m": 350.0,
+      "kind": "organ"
+    },
+    {
+      "name": "left_ovary",
+      "center": [
+        0.1728,
+        0.0216,
+        0.0108
+      ],
+      "radius_m": 0.00576,
+      "stiffness_n_per_m": 300.0,
+      "kind": "organ"
+    },
+    {
+      "name": "right_ovary",
+      "center": [
+        0.1728,
+        -0.0216,
+        0.0108
+      ],
+      "radius_m": 0.00576,
+      "stiffness_n_per_m": 300.0,
+      "kind": "organ"
+    },
+    {
+      "name": "left_kidney",
+      "center": [
+        0.1872,
+        0.0072,
+        0.0216
+      ],
+      "radius_m": 0.0144,
+      "stiffness_n_per_m": 500.0,
+      "kind": "organ"
+    },
+    {
+      "name": "abdominal_wall",
+      "center": [
+        0.0648,
+        0.0,
+        0.0
+      ],
+      "radius_m": 0.0144,
+      "stiffness_n_per_m": 900.0,
+      "kind": "wall"
+    }
+  ],
+  "phases": [
+    {
+      "id": "preop",
+      "title": "Species, owner, and facility checks",
+      "allowed_instruments": [],
+      "required_interlocks": [
+        "owner_consent",
+        "animal_fasting",
+        "animal_asa_grade",
+        "analgesia_plan",
+        "facility_approval",
+        "anesthesia_ack",
+        "counts_baseline"
+      ],
+      "steps": [
+        {
+          "id": "check_owner",
+          "title": "Verify owner consent and estimate",
+          "kind": "check",
+          "check": "owner_consent",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_fasting",
+          "title": "Verify fasting status",
+          "kind": "check",
+          "check": "animal_fasting",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_asa",
+          "title": "Record ASA grade and weight",
+          "kind": "check",
+          "check": "animal_asa_grade",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_analgesia",
+          "title": "Confirm analgesia plan",
+          "kind": "check",
+          "check": "analgesia_plan",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_facility",
+          "title": "Confirm facility approval and sterile field",
+          "kind": "check",
+          "check": "facility_approval",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_anesthesia",
+          "title": "Anesthesia readiness acknowledged",
+          "kind": "check",
+          "check": "anesthesia_ack",
+          "autonomy": "S1"
+        },
+        {
+          "id": "baseline_count",
+          "title": "Baseline instrument and swab count",
+          "kind": "check",
+          "check": "counts_baseline",
+          "autonomy": "S1"
+        },
+        {
+          "id": "team_pause",
+          "title": "Veterinary surgeon confirms the pause",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "title": "Midline access and exposure",
+      "allowed_instruments": [
+        "camera_30_10",
+        "retractor_vet"
+      ],
+      "required_interlocks": [
+        "anesthesia_ack",
+        "facility_approval"
+      ],
+      "steps": [
+        {
+          "id": "insert_camera",
+          "title": "Insert the endoscope at the midline port",
+          "kind": "move",
+          "instrument": "camera_30_10",
+          "target": [
+            0.1224,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "place_retractor",
+          "title": "Place the Balfour retractor",
+          "kind": "move",
+          "instrument": "retractor_vet",
+          "target": [
+            0.144,
+            0.0,
+            0.018
+          ],
+          "force_limit_n": 20.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "exposure_confirmed",
+          "title": "Surgeon confirms adequate exposure",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "pedicles",
+      "title": "Ovarian pedicle ligation",
+      "allowed_instruments": [
+        "grasper_maryland_5",
+        "grasper_bipolar_5",
+        "scissors_mono_5",
+        "camera_30_10"
+      ],
+      "required_interlocks": [
+        "facility_approval"
+      ],
+      "steps": [
+        {
+          "id": "grasp_right_ovary",
+          "title": "Grasp the right ovary",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.17136,
+            -0.02016,
+            0.01008
+          ],
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "coagulate_right_pedicle",
+          "title": "Bipolar coagulation of the right pedicle",
+          "kind": "energy",
+          "instrument": "grasper_bipolar_5",
+          "energy_w": 25.0,
+          "duration_s": 1.2,
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "divide_right_pedicle",
+          "title": "Divide the right pedicle",
+          "kind": "energy",
+          "instrument": "scissors_mono_5",
+          "energy_w": 30.0,
+          "duration_s": 0.8,
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "grasp_left_ovary",
+          "title": "Grasp the left ovary",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.17136,
+            0.02016,
+            0.01008
+          ],
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "coagulate_left_pedicle",
+          "title": "Bipolar coagulation of the left pedicle",
+          "kind": "energy",
+          "instrument": "grasper_bipolar_5",
+          "energy_w": 25.0,
+          "duration_s": 1.2,
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "divide_left_pedicle",
+          "title": "Divide the left pedicle",
+          "kind": "energy",
+          "instrument": "scissors_mono_5",
+          "energy_w": 30.0,
+          "duration_s": 0.8,
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "pedicles_confirmed",
+          "title": "Surgeon confirms haemostasis of both pedicles",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "uterine_body",
+      "title": "Uterine body transection",
+      "allowed_instruments": [
+        "grasper_bipolar_5",
+        "scissors_mono_5",
+        "grasper_maryland_5",
+        "camera_30_10"
+      ],
+      "required_interlocks": [
+        "facility_approval"
+      ],
+      "steps": [
+        {
+          "id": "expose_uterine_body",
+          "title": "Expose the uterine body",
+          "kind": "move",
+          "instrument": "grasper_maryland_5",
+          "target": [
+            0.17496,
+            0.00864,
+            0.00288
+          ],
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "coagulate_uterine_body",
+          "title": "Bipolar coagulation of the uterine body",
+          "kind": "energy",
+          "instrument": "grasper_bipolar_5",
+          "energy_w": 25.0,
+          "duration_s": 1.0,
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "divide_uterine_body",
+          "title": "Divide the uterine body",
+          "kind": "energy",
+          "instrument": "scissors_mono_5",
+          "energy_w": 30.0,
+          "duration_s": 0.8,
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "verify_haemostasis",
+          "title": "Confirm haemostasis of the stump",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "removal",
+      "title": "Specimen removal",
+      "allowed_instruments": [
+        "specimen_bag_12",
+        "camera_30_10"
+      ],
+      "required_interlocks": [
+        "facility_approval"
+      ],
+      "steps": [
+        {
+          "id": "introduce_bag",
+          "title": "Introduce the retrieval bag",
+          "kind": "move",
+          "instrument": "specimen_bag_12",
+          "target": [
+            0.1368,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "capture_specimen",
+          "title": "Capture the uterus and ovaries",
+          "kind": "dwell",
+          "instrument": "specimen_bag_12",
+          "duration_s": 0.6,
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_bag",
+          "title": "Withdraw the bag through the port",
+          "kind": "retract",
+          "instrument": "specimen_bag_12",
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        }
+      ]
+    },
+    {
+      "id": "closure",
+      "title": "Closure and accounting",
+      "allowed_instruments": [
+        "suction_irrigation_5",
+        "camera_30_10",
+        "retractor_vet",
+        "grasper_maryland_5",
+        "grasper_bipolar_5",
+        "scissors_mono_5"
+      ],
+      "required_interlocks": [
+        "facility_approval"
+      ],
+      "steps": [
+        {
+          "id": "irrigate",
+          "title": "Irrigate and inspect the abdomen",
+          "kind": "move",
+          "instrument": "suction_irrigation_5",
+          "target": [
+            0.1584,
+            0.0036,
+            0.0036
+          ],
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_grasper",
+          "title": "Withdraw the grasper",
+          "kind": "retract",
+          "instrument": "grasper_maryland_5",
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_bipolar",
+          "title": "Withdraw the bipolar forceps",
+          "kind": "retract",
+          "instrument": "grasper_bipolar_5",
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_scissors",
+          "title": "Withdraw the scissors",
+          "kind": "retract",
+          "instrument": "scissors_mono_5",
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "final_count",
+          "title": "Final instrument and swab count",
+          "kind": "count",
+          "autonomy": "S1"
+        },
+        {
+          "id": "withdraw_camera",
+          "title": "Withdraw the endoscope",
+          "kind": "retract",
+          "instrument": "camera_30_10",
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "case_closed",
+          "title": "Procedure complete and recovery handoff recorded",
+          "kind": "complete",
+          "autonomy": "S1"
+        }
+      ]
+    }
+  ]
+}

@@ -37,12 +37,28 @@ ceiling above the governed S3.
 
 ## Shipped packs
 
-| Pack | Specialty | Species | Phases | Steps | Ceiling |
-|---|---|---|---|---|---|
-| `general_lap_chole` | general | human | 8 | 43 | S2 |
-| `dental_implant` | dental | human | 5 | 26 | S2 |
-| `vet_ovh` | veterinary | canine | 6 | 32 | S2 |
-| `vet_dental` | veterinary | canine | 5 | 28 | S2 |
+| Pack | Specialty | Species | Phases | Steps | Instruments | Checkpoints |
+|---|---|---|---|---|---|---|
+| `general_lap_chole` | general | human | 8 | 43 | 7 | 6 |
+| `general_lap_appendectomy` | general | human | 7 | 33 | 6 | 4 |
+| `general_open_hernia` | general | human | 5 | 29 | 4 | 4 |
+| `dental_implant` | dental | human | 5 | 26 | 7 | 3 |
+| `dental_extraction_socket` | dental | human | 5 | 23 | 4 | 4 |
+| `vet_ovh` | veterinary | canine | 6 | 32 | 7 | 4 |
+| `vet_ovh_feline` | veterinary | feline | 6 | 32 | 7 | 4 |
+| `vet_dental` | veterinary | canine | 5 | 28 | 5 | 3 |
+
+The open hernia repair exists because every other general pack is a scope in a
+body cavity: it exercises the open-instrument path (needle driver, scissors,
+grasper) and layered closure. The feline case is the same procedure at 72% of
+the canine geometry, which is what tests whether the arm model and envelopes
+scale with patient size rather than being tuned for one animal.
+
+Two procedures were deliberately not built. Endodontic access needs files, an
+apex locator and a rotary handpiece, none of which the instrument catalogue
+models, so a pack would be a list of motions pretending to be endodontics.
+Laparoscopic hernia repair (TAPP/TEP) would add mesh fixation and tacking that
+the patient model cannot represent. Both are honest gaps, not omissions.
 
 The veterinary dental pack sits between the two specialties: oral access, ultrasonic
 scaling, surgical extraction under a mandibular-canal limit, withdrawal and

@@ -91,7 +91,7 @@ class PackTests(unittest.TestCase):
 
 class EngineTests(unittest.TestCase):
     def test_each_specialty_completes_a_full_case(self) -> None:
-        for procedure_id in ("general_lap_chole", "dental_implant", "vet_ovh", "vet_dental"):
+        for procedure_id in ("general_lap_chole", "general_lap_appendectomy", "general_open_hernia", "dental_implant", "dental_extraction_socket", "vet_ovh", "vet_ovh_feline", "vet_dental"):
             session = SurgicalSession.start(procedure_id, memory_journal=True)
             report = session.run()
             self.assertEqual(report.status, "completed", (procedure_id, report.abort_reason))

@@ -1,0 +1,381 @@
+{
+  "schema_version": 1,
+  "procedure_id": "dental_extraction_socket",
+  "name": "Dental extraction with socket preservation (simulated)",
+  "specialty": "dental",
+  "species": "human",
+  "anatomy": "maxillary posterior segment",
+  "intended_use": "Simulated atraumatic extraction and socket preservation: flap access, luxation and delivery of a non-restorable tooth under adjacent-root and sinus limits, socket debridement, graft placement, and accounting.",
+  "autonomy_ceiling": "S2",
+  "limits": {
+    "max_tip_force_n": 25.0,
+    "max_energy_w": 0.0,
+    "max_rpm": 0.0,
+    "max_speed_mps": 0.012
+  },
+  "instruments": [
+    "elevator_dental",
+    "forceps_dental",
+    "graft_carrier",
+    "suction_irrigation_5"
+  ],
+  "fixtures": [
+    {
+      "type": "sphere",
+      "id": "adjacent_root",
+      "center": [
+        0.11,
+        0.007,
+        0.0
+      ],
+      "radius_m": 0.003
+    },
+    {
+      "type": "sphere",
+      "id": "sinus_floor",
+      "center": [
+        0.13,
+        0.0,
+        0.01
+      ],
+      "radius_m": 0.005
+    }
+  ],
+  "tissue": [
+    {
+      "name": "maxilla",
+      "center": [
+        0.13,
+        0.0,
+        0.004
+      ],
+      "radius_m": 0.02,
+      "stiffness_n_per_m": 600.0,
+      "kind": "bone"
+    },
+    {
+      "name": "tooth_root",
+      "center": [
+        0.116,
+        0.0,
+        0.002
+      ],
+      "radius_m": 0.004,
+      "stiffness_n_per_m": 900.0,
+      "kind": "tooth"
+    },
+    {
+      "name": "adjacent_root",
+      "center": [
+        0.11,
+        0.007,
+        0.0
+      ],
+      "radius_m": 0.003,
+      "stiffness_n_per_m": 1500.0,
+      "kind": "tooth"
+    },
+    {
+      "name": "gingiva",
+      "center": [
+        0.1,
+        0.0,
+        0.0
+      ],
+      "radius_m": 0.006,
+      "stiffness_n_per_m": 150.0,
+      "kind": "soft_tissue"
+    }
+  ],
+  "phases": [
+    {
+      "id": "preop",
+      "title": "Pre-operative checks and radiographic review",
+      "allowed_instruments": [],
+      "required_interlocks": [
+        "consent_verified",
+        "site_marked",
+        "team_brief",
+        "imaging_registered",
+        "counts_baseline"
+      ],
+      "steps": [
+        {
+          "id": "check_consent",
+          "title": "Verify consent and tooth site",
+          "kind": "check",
+          "check": "consent_verified",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_site",
+          "title": "Verify site marking",
+          "kind": "check",
+          "check": "site_marked",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_imaging",
+          "title": "Review the radiograph and sinus relationship",
+          "kind": "check",
+          "check": "imaging_registered",
+          "autonomy": "S1"
+        },
+        {
+          "id": "check_brief",
+          "title": "Team brief and forceps selection",
+          "kind": "check",
+          "check": "team_brief",
+          "autonomy": "S1"
+        },
+        {
+          "id": "baseline_count",
+          "title": "Baseline instrument and graft count",
+          "kind": "check",
+          "check": "counts_baseline",
+          "autonomy": "S1"
+        },
+        {
+          "id": "surgical_pause",
+          "title": "Clinician confirms the pause",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "title": "Flap and luxation",
+      "allowed_instruments": [
+        "elevator_dental",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "imaging_registered"
+      ],
+      "steps": [
+        {
+          "id": "reflect_flap",
+          "title": "Reflect a full-thickness flap",
+          "kind": "move",
+          "instrument": "elevator_dental",
+          "target": [
+            0.1,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 12.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "elevate_buccal",
+          "title": "Elevate the buccal aspect of the root",
+          "kind": "move",
+          "instrument": "elevator_dental",
+          "target": [
+            0.113,
+            0.004,
+            0.002
+          ],
+          "force_limit_n": 18.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "elevate_palatal",
+          "title": "Elevate the palatal aspect",
+          "kind": "move",
+          "instrument": "elevator_dental",
+          "target": [
+            0.113,
+            -0.004,
+            0.002
+          ],
+          "force_limit_n": 18.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "mobility_confirmed",
+          "title": "Clinician confirms the tooth is mobile",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "extraction",
+      "title": "Delivery of the tooth",
+      "allowed_instruments": [
+        "forceps_dental",
+        "elevator_dental",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "imaging_registered"
+      ],
+      "steps": [
+        {
+          "id": "grasp_root",
+          "title": "Grasp the root with extraction forceps",
+          "kind": "move",
+          "instrument": "forceps_dental",
+          "target": [
+            0.115,
+            0.0,
+            0.002
+          ],
+          "force_limit_n": 22.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "luxate",
+          "title": "Luxate along the long axis",
+          "kind": "move",
+          "instrument": "forceps_dental",
+          "target": [
+            0.113,
+            0.0,
+            0.001
+          ],
+          "force_limit_n": 22.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "deliver",
+          "title": "Deliver the tooth from the socket",
+          "kind": "move",
+          "instrument": "forceps_dental",
+          "target": [
+            0.104,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 22.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "inspect_socket",
+          "title": "Inspect the socket for root fragments",
+          "kind": "move",
+          "instrument": "elevator_dental",
+          "target": [
+            0.116,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "extraction_confirmed",
+          "title": "Clinician confirms complete extraction",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "preservation",
+      "title": "Socket preservation",
+      "allowed_instruments": [
+        "graft_carrier",
+        "suction_irrigation_5"
+      ],
+      "required_interlocks": [
+        "imaging_registered"
+      ],
+      "steps": [
+        {
+          "id": "irrigate_socket",
+          "title": "Irrigate and debride the socket",
+          "kind": "move",
+          "instrument": "suction_irrigation_5",
+          "target": [
+            0.113,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "place_graft",
+          "title": "Place the graft into the socket",
+          "kind": "move",
+          "instrument": "graft_carrier",
+          "target": [
+            0.114,
+            0.0,
+            0.001
+          ],
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "condense_graft",
+          "title": "Condense the graft to the socket walls",
+          "kind": "move",
+          "instrument": "graft_carrier",
+          "target": [
+            0.115,
+            0.0,
+            0.001
+          ],
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "graft_note",
+          "title": "Graft material and membrane are not modelled by the simulated patient",
+          "kind": "complete",
+          "autonomy": "S1"
+        },
+        {
+          "id": "graft_confirmed",
+          "title": "Clinician confirms graft fill",
+          "kind": "checkpoint",
+          "autonomy": "S1"
+        }
+      ]
+    },
+    {
+      "id": "closure",
+      "title": "Closure and accounting",
+      "allowed_instruments": [
+        "suction_irrigation_5",
+        "elevator_dental",
+        "forceps_dental",
+        "graft_carrier"
+      ],
+      "required_interlocks": [
+        "imaging_registered"
+      ],
+      "steps": [
+        {
+          "id": "irrigate",
+          "title": "Irrigate the site",
+          "kind": "move",
+          "instrument": "suction_irrigation_5",
+          "target": [
+            0.102,
+            0.0,
+            0.0
+          ],
+          "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "final_count",
+          "title": "Final instrument and graft count",
+          "kind": "count",
+          "autonomy": "S1"
+        },
+        {
+          "id": "case_closed",
+          "title": "Procedure complete and handoff recorded",
+          "kind": "complete",
+          "autonomy": "S1"
+        }
+      ]
+    }
+  ]
+}
