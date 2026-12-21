@@ -1,0 +1,34 @@
+# Subsystem status: what is real, what is a stub, and what would change it
+
+Written 2026-12-21 from the code, not from intent. "Real input" means the
+subsystem consumes something that exists outside the repository - a photograph, a
+published dataset, a hardware link - rather than a render, a fixture or a mock.
+"Stub" means the code is real but the thing feeding it is not.
+
+| Subsystem | What it does today | Real input or stub | The one thing that would move it to real |
+|---|---|---|---|
+| Kinematics and robot models | Forward and inverse kinematics for a 7-DOF trocar-constrained arm; the remote centre of motion holds to about 1e-14 mm across every episode | Real mathematics, no hardware | A physical arm to command |
+| Instruments | Catalogue, load and unload, single-use refusal, energy and rpm caps, sterility accounting | Real logic, modelled instruments | An instrument with a driver (jaw actuator or energy unit) attached |
+| Trajectory | Joint and Cartesian plans that respect velocity limits, and refusal of unreachable goals | Real planner over simulated dynamics | Closed-loop execution on hardware with real timing |
+| Supervisor and fixtures | Authorises, clamps or rejects every command against keep-out volumes, force and speed limits and interlocks; fails closed | Real logic over modelled geometry | Force and torque sensing on a real arm |
+| Procedure engine and 8 packs | Eight cases (laparoscopic cholecystectomy, appendectomy, open hernia, dental implant, veterinary ovariohysterectomy and others) as step sequences with checkpoints | Real sequencing, no tissue | A surgeon reviewing one pack's steps against the real operation |
+| Patient model | Spheres with linear stiffness, penalty-spring contact, drives without dynamics | Stub, and says so | A deformable tissue model (LapGym on SOFA, or MuJoCo soft bodies) and the compute to run it |
+| Teleoperation | Motion-scaled master/slave mapping, clutch, one-euro tremor filter | Real algorithm, no master device | A real master console or haptic device |
+| HAL and wire protocol | Backend interface, simulated backend, CRC-framed serial protocol, loopback link | Real code; every test runs the simulated backend | One serial link to a real controller |
+| Perception and tracking | Recovers the printed target's pose from an image: homography, tip projection, quality gates with plain-language refusals, radial distortion fit | Real algorithm; input so far is rendered sheets plus one JPEG of a render | One photograph of the printed target, taken on a phone |
+| Distortion correction | Fits a radial coefficient and corrects the pose; refuses a distorted frame until it is corrected | Real algorithm on synthetic barrel distortion | The same photograph |
+| Verification suite | Fault injection, soak, journal replay, hash-chain integrity; three case journals committed under `runtime-data/` | Real, against the simulated patient side | The same suite run against hardware in the loop |
+| Console | Standard-library HTTP dashboard for a live simulated case | Real UI, simulated case | Pointing it at a hardware session |
+| Render and phantom | Deterministic PNG case views and the printable 120 x 90 mm target sheet | Real rendering of a synthetic scene | Nothing - it is a rendering tool, and its job is done |
+| In-repo learning pipeline (`robotic_surgery.learning_pipeline`) | Mock sources, nearest-neighbour policy, template planner, no optimisation | Stub | Wiring the real training scripts' checkpoints into the pipeline interface |
+| Training scripts (`training/`) | U-Net segmentation on CholecSeg8k, Kvasir and dental radiographs; phase model on Cholec80 | Real training code on real data, run on a free Kaggle GPU, outside this repository's runtime | A run on a corpus that contains suturing, with the fold and video count written down |
+| Offline int8 inference | NumPy forward pass, no framework, a guard that fails if the model opens a socket | Real code; the weights live in a private Hugging Face repository | Publishing the weights openly with their hash |
+| Laparoscopic simulator | PyBullet block transfer with an expert and a learned policy; the retrained policy scores 15/20 held out | Real physics on CPU; a simulation, not tissue | Deformable tissue and two instruments (LapGym or MuJoCo), which needs GPU or a large source build |
+| Dexterity benchmark | Tactile record schema and deterministic trial metrics | Reference implementation, no sensor data | Real tactile sensor records |
+
+## Next milestone
+
+One photograph of the printed target, because it is the only item on this list
+that turns a synthetic input into a real one with no hardware, no money and
+nobody's signature - every piece of the perception path is already built and
+sitting on a render, waiting for one real frame.
