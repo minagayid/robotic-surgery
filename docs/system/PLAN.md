@@ -1,5 +1,24 @@
 # One-page plan
 
+**What is real and what is a stub, before anything else.**
+
+| Subsystem | State |
+|---|---|
+| Arm model and kinematics | real mathematics, deterministic, tested; computes from a model, not from encoders |
+| Motion planning and limits | real, tested; targets are authored, not perceived |
+| Safety supervisor | real logic, gating every command; the force it supervises is simulated |
+| Procedure engine and packs | real state machine and gating; step content has had no clinician review |
+| Instrument catalogue and accounting | real logic; identity is a string, not an RFID read |
+| Teleoperation mapping | real algorithms; no console hardware, synthetic input |
+| Camera pose input (registration, tracking) | new and working on rendered camera images; no physical camera or printed sheet yet |
+| Wire protocol and hardware boundary | codec real and loopback-verified; never run against a controller |
+| Simulated patient | stub: spherical tissue, linear stiffness, no deformation, no bleeding |
+| Console | real UI over simulated state |
+
+The patient is simulated, the clock is simulated, no hardware has been
+commanded, and no clinician has reviewed the step lists. The eight procedure
+packs are software evidence, not surgical evidence.
+
 **Goal.** A clinician-supervised robotic system for veterinary and dental
 surgery, built in simulation first and moved onto a bench with real sensing
 before anything else is added. Human general surgery is out of scope: it carries
@@ -15,9 +34,12 @@ teleoperation mapping, a loopback-verified wire protocol, a fault/soak/replay
 suite, and a console. All of it runs against a simulated patient: spherical
 tissue, a simulated clock, no hardware.
 
-**The gap that matters.** Every pose the system acts on is authored by hand in a
-procedure pack. Nothing in the loop reads a real sensor. Registration, tracking
-and perception are the stubs, and they are the reason the rest is open-loop.
+**The gap that matters, and the first step taken.** Every pose the system used to
+act on was authored by hand in a procedure pack. A camera path now exists:
+printed fiducials, planar registration, and a tracked tip that feeds the
+supervisor (see `robotic_surgery/surgical/perception.py`). It is verified on
+rendered camera images only, so the next step is to run the same path on a real
+photograph of a printed sheet.
 
 **Next milestone: real pose input on a phantom.** A free camera (phone or
 webcam), a printed fiducial target on a phantom, point-set registration, and a

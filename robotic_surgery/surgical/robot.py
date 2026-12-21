@@ -48,7 +48,7 @@ class EnvelopeViolation:
 def _psm_joints(*, insertion: tuple[float, float], wrist: float, jaw: float, velocity_scale: float = 1.0) -> list[JointSpec]:
     return [
         JointSpec("yaw", REVOLUTE, (0.0, 0.0, 1.0), low=-1.45, high=1.45, max_velocity=0.9 * velocity_scale, max_acceleration=3.0, max_torque=40.0),
-        JointSpec("pitch", REVOLUTE, (0.0, 1.0, 0.0), low=-1.05, high=1.05, max_velocity=0.9 * velocity_scale, max_acceleration=3.0, max_torque=40.0),
+        JointSpec("pitch", REVOLUTE, (0.0, 1.0, 0.0), low=-1.35, high=1.35, max_velocity=0.9 * velocity_scale, max_acceleration=3.0, max_torque=40.0),
         JointSpec("insertion", PRISMATIC, (1.0, 0.0, 0.0), low=insertion[0], high=insertion[1], max_velocity=0.12 * velocity_scale, max_acceleration=0.5, max_torque=60.0),
         JointSpec("roll", REVOLUTE, (1.0, 0.0, 0.0), low=-TWO_PI, high=TWO_PI, max_velocity=3.0 * velocity_scale, max_acceleration=12.0, max_torque=6.0),
         JointSpec("wrist_pitch", REVOLUTE, (0.0, 0.0, 1.0), origin=(0.010, 0.0, 0.0), low=-wrist, high=wrist, max_velocity=2.4 * velocity_scale, max_acceleration=10.0, max_torque=3.0),

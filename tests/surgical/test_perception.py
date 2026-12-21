@@ -1,0 +1,169 @@
+"""Camera pose input: PNG, blobs, registration, tracking, and the refusal test."""
+
+from __future__ import annotations
+
+import math
+import unittest
+
+from robotic_surgery.surgical.fixtures import FixtureSet, KeepOutSphere
+from robotic_surgery.surgical.instruments import InstrumentManager
+from robotic_surgery.surgical.perception import (
+    FiducialTarget,
+    Image,
+    PhantomCalibration,
+    apply_homography,
+    find_blobs,
+    homography,
+    track_tip,
+)
+from robotic_surgery.surgical.phantom import CameraView, render_phantom
+from robotic_surgery.surgical.robot import general_surgery_robot
+from robotic_surgery.surgical.supervisor import ProcedureLimits, SurgicalSupervisor
+from robotic_surgery.surgical.tracking import PoseGuardedController
+
+VIEW = CameraView(image_points=((60.0, 45.0), (255.0, 35.0), (265.0, 195.0), (45.0, 185.0)))
+
+
+def build_controller() -> tuple[PoseGuardedController, FiducialTarget, PhantomCalibration]:
+    target = FiducialTarget()
+    calibration = PhantomCalibration(scale_mm_per_m=1000.0, depth_offset_m=0.12)
+    model = general_surgery_robot()
+    instruments = InstrumentManager("general")
+    instruments.load("grasper_maryland_5", "SN-1")
+    keep_out = calibration.to_robot(*target.keep_out_center_mm)
+    supervisor = SurgicalSupervisor(
+        model=model,
+        instruments=instruments,
+        limits=ProcedureLimits(max_tip_force_n=12.0, max_speed_mps=0.05),
+        fixtures=FixtureSet((KeepOutSphere("printed_keep_out", keep_out, 0.012),)),
+    )
+    supervisor.interlocks.set("sterile_field", True)
+    supervisor.enter_phase("pose", ("grasper_maryland_5",), ("sterile_field",))
+    return PoseGuardedController(model, supervisor, target, calibration), target, calibration
+
+
+class ImageTests(unittest.TestCase):
+    def test_png_round_trip(self) -> None:
+        image = Image(8, 6)
+        image.set(3, 4, (200, 10, 20))
+        decoded = Image.from_png(image.to_png())
+        self.assertEqual((decoded.width, decoded.height), (8, 6))
+        self.assertEqual(decoded.get(3, 4), (200, 10, 20))
+
+    def test_blob_detection_finds_printed_markers(self) -> None:
+        target = FiducialTarget()
+        image = render_phantom(target, VIEW, (60.0, 40.0))
+        dark = find_blobs(image, "dark", min_area=8)
+        red = find_blobs(image, "red", min_area=8)
+        self.assertGreaterEqual(len(dark), 5)
+        self.assertEqual(len(red), 1)
+
+    def test_homography_recovers_a_known_projection(self) -> None:
+        source = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        destination = [(10.0, 12.0), (210.0, 20.0), (200.0, 180.0), (18.0, 170.0)]
+        h = homography(source, destination)
+        for point, expected in zip(source, destination):
+            recovered = apply_homography(h, point)
+            self.assertLess(math.dist(recovered, expected), 1e-6)
+
+
+class TrackingTests(unittest.TestCase):
+    def test_tip_is_recovered_across_perspective_views(self) -> None:
+        target = FiducialTarget()
+        views = [
+            VIEW,
+            CameraView(image_points=((45.0, 35.0), (270.0, 45.0), (255.0, 200.0), (60.0, 190.0))),
+            CameraView(image_points=((70.0, 55.0), (250.0, 40.0), (265.0, 185.0), (55.0, 195.0))),
+        ]
+        for view in views:
+            for tip in ((30.0, 30.0), (60.0, 40.0), (95.0, 55.0), (20.0, 70.0)):
+                image = render_phantom(target, view, tip)
+                tracked = track_tip(image, target)
+                self.assertTrue(tracked.valid, (view.image_points, tip, tracked.reason))
+                self.assertLess(math.dist((tracked.x_mm, tracked.y_mm), tip), 1.0)
+
+    def test_missing_target_fails_closed(self) -> None:
+        target = FiducialTarget()
+        blank = Image(320, 240)
+        tracked = track_tip(blank, target)
+        self.assertFalse(tracked.valid)
+        self.assertIn("registration_invalid", tracked.reason)
+
+    def test_target_running_off_frame_fails_closed(self) -> None:
+        target = FiducialTarget()
+        image = render_phantom(target, CameraView(image_points=((46.0, 34.0), (286.0, 22.0), (300.0, 214.0), (30.0, 200.0))), (60.0, 40.0))
+        tracked = track_tip(image, target)
+        self.assertFalse(tracked.valid)
+
+    def test_two_tip_markers_are_ambiguous(self) -> None:
+        target = FiducialTarget()
+        image = render_phantom(target, VIEW, (60.0, 40.0))
+        for dx in range(-4, 5):
+            for dy in range(-4, 5):
+                image.set(200 + dx, 150 + dy, (220, 30, 30))
+        tracked = track_tip(image, target)
+        self.assertFalse(tracked.valid)
+        self.assertEqual(tracked.reason, "ambiguous_tip_marker")
+
+
+class ClosedLoopRefusalTests(unittest.TestCase):
+    """The exit test: a refusal that comes from pixels, not from a constant."""
+
+    def test_move_into_the_printed_keep_out_is_clamped(self) -> None:
+        controller, target, calibration = build_controller()
+        image = render_phantom(target, VIEW, target.keep_out_center_mm)
+        keep_out_robot = calibration.to_robot(*target.keep_out_center_mm)
+        decision, tracked = controller.command(
+            image,
+            keep_out_robot,
+            phase_id="pose",
+            step_id="enter_keep_out",
+            instrument_id="grasper_maryland_5",
+            timestamp_ns=0,
+            duration_s=1.0,
+            force_limit_n=6.0,
+        )
+        self.assertTrue(tracked.usable, tracked.reason)
+        self.assertEqual(decision.status, "clamped", decision.reasons)
+        self.assertTrue(decision.clamped)
+        assert decision.effective_tip is not None
+        moved = math.dist(decision.effective_tip, keep_out_robot)
+        self.assertGreater(moved, 0.010)
+
+    def test_move_to_a_safe_point_is_approved(self) -> None:
+        controller, target, calibration = build_controller()
+        image = render_phantom(target, VIEW, (40.0, 40.0))
+        safe_robot = calibration.to_robot(40.0, 40.0)
+        decision, tracked = controller.command(
+            image,
+            safe_robot,
+            phase_id="pose",
+            step_id="approach",
+            instrument_id="grasper_maryland_5",
+            timestamp_ns=0,
+            duration_s=2.0,
+            force_limit_n=6.0,
+        )
+        self.assertTrue(tracked.usable, tracked.reason)
+        self.assertIn(decision.status, {"approved", "clamped"}, decision.reasons)
+        self.assertFalse(decision.clamped)
+
+    def test_unusable_pose_refuses_before_the_supervisor(self) -> None:
+        controller, target, calibration = build_controller()
+        blank = Image(320, 240)
+        decision, tracked = controller.command(
+            blank,
+            calibration.to_robot(60.0, 40.0),
+            phase_id="pose",
+            step_id="blind",
+            instrument_id="grasper_maryland_5",
+            timestamp_ns=0,
+        )
+        self.assertFalse(tracked.usable)
+        self.assertEqual(decision.status, "rejected")
+        self.assertTrue(any(reason.startswith("tracked_pose_unusable") for reason in decision.reasons))
+        self.assertEqual(controller.supervisor.decisions, ())
+
+
+if __name__ == "__main__":
+    unittest.main()

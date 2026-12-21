@@ -17,6 +17,8 @@ software system with a simulated patient, not a medical device.**
         |                                   |
         +---------------+-------------------+
                         |
+              camera pose input (fiducials -> homography -> tip)
+                        |
               procedure engine  <--  procedure packs (JSON)
                         |
              surgical supervisor  <--  interlocks, autonomy ceiling
@@ -107,7 +109,28 @@ been exercised. `FrameCodec` and `SerialBackend` implement a framed protocol
 and replayed frames; the tests drive it over a loopback link only. See
 [HARDWARE.md](HARDWARE.md) for what a real controller must establish.
 
-### 10. Console and rendering (`console.py`, `render.py`)
+### 10. Camera pose input (`perception.py`, `phantom.py`, `tracking.py`)
+
+A printed target carries four dark corner markers (the top-left one smaller), a
+direction bar along the top edge, a blue keep-out box, and a red marker on the
+instrument tip. Registration finds the markers as connected components, resolves
+the corner correspondence from the target's own asymmetry, and fits the
+image-to-plane homography. The tip marker is projected through the inverse
+homography onto the phantom plane, converted to robot coordinates by a rigid
+calibration, and solved for joints; that state is what the supervisor authorizes
+against.
+
+`PoseGuardedController` refuses a command before the supervisor when the pose is
+invalid, so a lost marker or an off-frame target stops the move rather than
+repeating the last good pose. The whole path is standard library only and runs
+on PNG images.
+
+Boundaries: the tip is assumed to lie on the phantom plane (one camera cannot
+recover height without a known-size target), and everything is exercised on
+rendered images, not photographs. Lens distortion, motion blur and uneven light
+are not modelled.
+
+### 11. Console and rendering (`console.py`, `render.py`)
 
 A standard-library HTTP server with a dashboard: live phase, force against limit,
 instrument state, supervisor counts, event stream, and a plan view. `render.py`

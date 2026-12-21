@@ -29,6 +29,7 @@ a journal replay, and exits non-zero if anything fails.
 | Verification suite | 5 | 14 injected faults stop closed, soak invariants, replay integrity, tamper detection |
 | Rendering | 4 | PNG structure, clipping, case scene |
 | Console | 3 | page, state API, run and stop |
+| Camera pose input | 10 | PNG round trip, blob detection, homography recovery, tip accuracy across three perspective views (max error 0.29 mm), fail-closed on a missing, off-frame or ambiguous target, and the closed-loop refusal |
 
 Total: 157 tests, including the 70 pre-existing tests for the earlier runtime.
 
@@ -49,9 +50,21 @@ dental "verify torque" step was renamed and now verifies position and insertion
 force, because the simulated patient does not measure torque; and the implant
 seating step says in its notes that carrier torque is not modelled.
 
+## Closed-loop pose refusal
+
+`python examples/closed_loop_phantom.py --out /tmp/phantom.png` renders a camera
+view with the tip inside the printed keep-out box, tracks it (82.1, 29.8 mm
+against a true 82, 30), converts to robot coordinates, and asks the supervisor
+for a move to that point. The supervisor clamps it: the command is refused entry
+and the effective tip is pushed 12.0 mm to the boundary of the protected sphere.
+The pose in that test comes from pixels; no coordinate is passed to the
+supervisor.
+
 ## What remains unverified
 
 - Real-time behaviour, jitter, and watchdog deadlines (simulated clock only).
+- A physical camera and a printed sheet: the pose path is verified on rendered
+  images only.
 - Hardware, force sensing, and instrument identity.
 - Any animal or human use.
 - Long-duration reliability beyond the simulated soak.
