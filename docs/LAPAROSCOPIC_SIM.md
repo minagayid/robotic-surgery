@@ -92,3 +92,36 @@ mean the learned-policy number should be quoted as "the committed policy scores
 
 The harness can reproduce every row: `--epochs`, `--lr`, `--seed-offset`,
 `--noise-aug` and `evaluate(..., ema=)` in `sim/laparoscopic/train_bc.py`.
+
+### What fixed it: choose on validation, report on held-out
+
+`sim/laparoscopic/stability_grid.py` trains a grid of configurations (epochs
+80/120/160 by three seed offsets), chooses one on a validation block
+(seeds 400-419) and evaluates the chosen checkpoint once on a held-out block
+(seeds 600-619) that nothing in the selection saw. Measured 2026-12-21:
+
+| Configuration | Validation (seeds 400-419) | Round successes (BC, DAgger 1-3) |
+|---|---|---|
+| 120 epochs, seed offset 1000 | **13/20**, 2.48 mm | 0, 0, 13, 0 |
+| 80 epochs, seed offset 0 | 11/20, 17.31 mm | 0, 5, 11, 1 |
+| 160 epochs, seed offset 1000 | 8/20, 19.95 mm | 0, 8, 4, 0 |
+| 160 epochs, seed offset 2000 | 8/20, 8.60 mm | 0, 2, 8, 0 |
+| 120 epochs, seed offset 2000 | 3/20, 10.76 mm | 0, 3, 3, 0 |
+| 160 epochs, seed offset 0 | 2/20, 29.39 mm | 0, 1, 0, 2 |
+| 120 epochs, seed offset 0 | 1/20, 19.78 mm | 0, 1, 0, 0 |
+| 80 epochs, seed offset 2000 | 1/20, 36.26 mm | 0, 1, 0, 0 |
+| 80 epochs, seed offset 1000 | 0/20, 45.41 mm | 0, 0, 0, 0 |
+
+Chosen on validation, the 120-epoch/seed-1000 checkpoint scores **15/20 on the
+held-out block** (75 per cent, mean placement error 7.08 mm, median 205 control
+steps). That is the number this pipeline can now defend: it was selected without
+looking at the held-out episodes, and re-running the grid reproduces it because
+every seed in it is fixed.
+
+Two limits belong beside it. Twenty episodes is a small block, so the 95 per
+cent interval around 15/20 is roughly 53 to 90 per cent - it is not a claim of
+exactly 75 per cent. And the shipped artifact still scores 16/20 on the same
+block, so the pipeline has caught up with the artifact rather than beaten it.
+Nine configurations also means the validation block chose the best of nine on a
+20-episode sample, which flatters the chosen configuration; a wider validation
+block is the next thing to widen.
