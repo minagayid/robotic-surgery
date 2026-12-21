@@ -157,10 +157,43 @@ class Blob:
         }
 
 
-def _classify(color: Color, kind: str) -> bool:
+def white_level(image: "Image") -> float:
+    """Brightest common value: the 90th percentile of luminance."""
+    histogram = [0] * 256
+    for index in range(0, len(image.pixels), 3):
+        luminance = int(0.299 * image.pixels[index] + 0.587 * image.pixels[index + 1] + 0.114 * image.pixels[index + 2])
+        histogram[luminance] += 1
+    total = sum(histogram)
+    if total == 0:
+        return 255.0
+    target = 0.9 * total
+    running = 0
+    for value, count in enumerate(histogram):
+        running += count
+        if running >= target:
+            return float(value)
+    return 255.0
+
+
+def adaptive_dark_threshold(image: "Image") -> float:
+    """A threshold tied to the page's own brightness, not to a fixed number.
+
+    Otsu is the wrong tool here: a printed page is mostly one bright class, so
+    Otsu splits the noise instead of the markers. Taking a fraction of the white
+    level tracks exposure and uneven light while keeping the markers separate.
+    """
+    white = white_level(image)
+    return max(45.0, min(130.0, 0.40 * white))
+
+
+def _classify(color: Color, kind: str, dark_threshold: float = 80.0) -> bool:
     r, g, b = color
     if kind == "dark":
-        return (r + g + b) / 3.0 < 80.0
+        luminance = 0.299 * r + 0.587 * g + 0.114 * b
+        spread = max(r, g, b) - min(r, g, b)
+        # Printed markers are neutral; coloured print (the blue keep-out box) is
+        # not a corner, so saturation is excluded rather than thresholded.
+        return luminance < dark_threshold and spread < 70
     if kind == "red":
         return r > 140 and r - g > 55 and r - b > 55
     if kind == "blue":
@@ -168,14 +201,21 @@ def _classify(color: Color, kind: str) -> bool:
     raise ValueError(f"unknown colour class: {kind}")
 
 
-def find_blobs(image: Image, kind: str, *, min_area: int = 20, max_blobs: int = 32) -> list[Blob]:
-    """Connected components of one colour class, largest first."""
+def find_blobs(image: Image, kind: str, *, min_area: int = 20, max_blobs: int = 32, dark_threshold: float | None = None) -> list[Blob]:
+    """Connected components of one colour class, largest first.
+
+    Dark markers use Otsu's threshold on the image unless one is supplied, so an
+    unevenly lit page does not lose half its markers to a fixed cutoff.
+    """
+    if kind == "dark" and dark_threshold is None:
+        dark_threshold = adaptive_dark_threshold(image)
+    threshold = 80.0 if dark_threshold is None else dark_threshold
     labels = [-1] * (image.width * image.height)
     blobs: list[Blob] = []
     for y in range(image.height):
         for x in range(image.width):
             index = y * image.width + x
-            if labels[index] != -1 or not _classify(image.get(x, y), kind):
+            if labels[index] != -1 or not _classify(image.get(x, y), kind, threshold):
                 continue
             stack = [(x, y)]
             labels[index] = len(blobs)
@@ -186,7 +226,7 @@ def find_blobs(image: Image, kind: str, *, min_area: int = 20, max_blobs: int = 
                 for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
                     if 0 <= nx < image.width and 0 <= ny < image.height:
                         neighbour = ny * image.width + nx
-                        if labels[neighbour] == -1 and _classify(image.get(nx, ny), kind):
+                        if labels[neighbour] == -1 and _classify(image.get(nx, ny), kind, threshold):
                             labels[neighbour] = len(blobs)
                             stack.append((nx, ny))
             if len(pixels) < min_area:

@@ -64,6 +64,10 @@ def main(argv: list[str] | None = None) -> int:
     robot.add_argument("--specialty", default="general", choices=("general", "dental", "veterinary"))
     robot.add_argument("--json", action="store_true", help="emit compact JSON")
 
+    robustness = subparsers.add_parser("robustness", help="track degraded synthetic images and report the error envelope")
+    robustness.add_argument("--out", type=Path, default=None, help="write the full report JSON here")
+    robustness.add_argument("--json", action="store_true", help="emit compact JSON")
+
     protocol = subparsers.add_parser("protocol-demo", help="round-trip a command frame through the wire codec")
     protocol.add_argument("--json", action="store_true", help="emit compact JSON")
 
@@ -110,6 +114,23 @@ def main(argv: list[str] | None = None) -> int:
         from .surgical.robot import robot_for_specialty
 
         print(json.dumps(robot_for_specialty(args.specialty).to_dict(), separators=(",", ":") if args.json else None, indent=None if args.json else 2))
+        return 0
+    if args.command == "robustness":
+        from .surgical.degradation import run_robustness, summarize
+
+        report = summarize(run_robustness())
+        if args.out is not None:
+            args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        if args.json:
+            print(json.dumps(report, separators=(",", ":")))
+        else:
+            for case in report["cases"]:
+                print(
+                    f"{case['case']:<18} valid {case['valid']}/{case['trials']}  "
+                    f"mean {case['mean_error_mm']} mm  max {case['max_error_mm']} mm  "
+                    f"{','.join(case['failure_reasons'])}"
+                )
+            print(report["note"])
         return 0
     if args.command == "protocol-demo":
         from .surgical.hal import FrameCodec, LoopbackLink

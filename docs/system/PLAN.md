@@ -41,6 +41,14 @@ supervisor (see `robotic_surgery/surgical/perception.py`). It is verified on
 rendered camera images only, so the next step is to run the same path on a real
 photograph of a printed sheet.
 
+**Printable target and degradation envelope.** The target is now a one-page A4
+PDF at exact millimetres with a 100 mm scale check
+(`scripts/make_phantom_target.py`), and the tracker has been run against
+degraded synthetic images: noise, blur, uneven light, vignetting, lens
+distortion, and occluded markers. It holds under noise, blur and light, degrades
+with distortion, and fails closed when a marker is lost. None of that is a
+photograph, and nothing here claims camera readiness.
+
 **Next milestone: real pose input on a phantom.** A free camera (phone or
 webcam), a printed fiducial target on a phantom, point-set registration, and a
 live tip-pose estimate streamed into the existing supervisor and fixtures. Exit

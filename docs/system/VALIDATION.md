@@ -60,6 +60,49 @@ and the effective tip is pushed 12.0 mm to the boundary of the protected sphere.
 The pose in that test comes from pixels; no coordinate is passed to the
 supervisor.
 
+## Robustness on degraded synthetic images
+
+`python -m robotic_surgery robustness` runs the tracker over the same two views
+and five tip positions with each degradation applied. Results, ten trials per
+case:
+
+| Case | Valid | Mean error | Max error | Notes |
+|---|---|---|---|---|
+| clean | 10/10 | 0.17 mm | 0.29 mm | baseline |
+| Gaussian noise, sigma 8 | 10/10 | 0.17 mm | 0.29 mm | unchanged |
+| Gaussian noise, sigma 20 | 10/10 | 0.18 mm | 0.29 mm | unchanged |
+| Box blur, radius 1 | 10/10 | 0.17 mm | 0.29 mm | unchanged |
+| Box blur, radius 2 | 10/10 | 0.16 mm | 0.29 mm | unchanged |
+| Lighting gradient 30% | 10/10 | 0.17 mm | 0.29 mm | adaptive threshold absorbs it |
+| Lighting gradient 60% | 10/10 | 0.29 mm | 1.29 mm | worst corner starts to clip |
+| Vignette 40% | 10/10 | 0.17 mm | 0.29 mm | unchanged |
+| Barrel distortion k=0.10 | 10/10 | 0.78 mm | 1.21 mm | homography cannot model distortion |
+| Barrel distortion k=0.20 | 10/10 | 1.30 mm | 1.99 mm | degrades as expected |
+| Corner marker half covered | 0/10 | - | - | fails closed: registration invalid |
+| Tip marker covered | 0/10 | - | - | fails closed: tip not found |
+
+Two changes came out of this: the dark threshold is now tied to the page's own
+white level instead of a fixed 80, which is what makes the uneven-lighting cases
+survive; and dark markers must be neutral in colour, so the blue keep-out print
+is not mistaken for a corner.
+
+The honest reading: the tracker tolerates noise, blur, vignetting and moderate
+uneven light, degrades smoothly with lens distortion, and fails closed when a
+marker is lost. It has not seen a photograph. Lens distortion at k=0.2 already
+costs 2 mm, so a real camera will need either a distortion model or a
+calibration step; that is a finding, not a surprise to discover after printing.
+
+## The printable target
+
+`python scripts/make_phantom_target.py --out /downloads/phantom-target-120x90mm.pdf`
+writes an A4 page with the 120 x 90 mm target, the corner markers, the direction
+bar, the keep-out box and a 100 mm scale line. The file name carries the size.
+
+Verified by rasterizing the PDF at 300 dpi and running the tracker on the
+raster: registration succeeds with zero corner error, and the printed keep-out
+box maps to (81.99, 30.73) mm against a designed (82, 30) mm. That checks the
+PDF's dimensions against the software's expectation; it does not check a printer.
+
 ## What remains unverified
 
 - Real-time behaviour, jitter, and watchdog deadlines (simulated clock only).
