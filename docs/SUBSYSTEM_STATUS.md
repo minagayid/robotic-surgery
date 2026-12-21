@@ -32,3 +32,9 @@ One photograph of the printed target, because it is the only item on this list
 that turns a synthetic input into a real one with no hardware, no money and
 nobody's signature - every piece of the perception path is already built and
 sitting on a render, waiting for one real frame.
+
+**The number that shows it was reached:** the `photo` command returns a pose
+with the quality gate passing and a tip position within 1.0 mm of the designed
+82.0, 30.0 mm point on a real photograph, and the page carries that number in a
+real-photo column beside the synthetic one. Today the same command on a rendered
+sheet returns 82.06, 29.79 mm, and on a photograph it has never been run.
