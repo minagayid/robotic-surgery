@@ -44,6 +44,12 @@ NumPy forward pass at 320 px:
 | gi tract | 0.0595 |
 | connective tissue, blood, cystic duct, hepatic vein, liver ligament | absent from these frames |
 
+Read this table against the published float figures with care: the two runs do not share a frame
+set. This one samples videos 43, 52 and 55; the published 0.2209 uses 120 frames each from 43 and 55
+only. The card states that the int8 export is not the scored model, and the difference between these
+numbers and 0.2209 is quantisation plus sampling plus resolution, not a disagreement about the
+model.
+
 Two conventions, both stated because the difference between them is larger than the difference
 between runs:
 
@@ -60,19 +66,35 @@ classes. Resolution and sample both move the number, which is why the protocol t
 ## The reproducibility gap, stated on its own line
 
 **A figure that only the run which produced it can reproduce is not a result anyone else can use.**
-The segmentation mIoU of 0.2209 and the phase accuracy of 0.6210 are both in that position today:
-the float weights behind them were never published, so the figures are recorded training output and
-not reproducible results. Publishing a float checkpoint beside the int8 one closes the gap for the
-segmentation model, and the same has to happen for the phase classifier before its number can be
-called reproducible.
+
+For the segmentation model that gap is now closed. The float checkpoint behind 0.2209 was not
+missing, it was unpublished; it has since been published to the same Hugging Face repository as
+`cholec_unet_small.pt` (535,997 parameters) alongside the model definition, a verification script
+and its own result file:
+
+```bash
+python verify_cholec.py /path/to/cholecseg8k
+```
+
+That script takes the same 240 test frames the training kernel took (120 per video, videos 43 and
+55), applies the same watershed-mask mapping and resize, and reproduces mIoU 0.2209, pixel accuracy
+0.6215 and every per-class IoU. So 0.2209 is now checkable by anyone with the public dataset, and
+the card states which number belongs to which file: **quote 0.2209 only for the float checkpoint**.
+The int8 export is a quick look, 0.1016 to 0.1438 on four held-out frames, not the scored model.
+
+The phase classifier at 0.6210 is still in the unreproducible column. Its checkpoint lives as a
+Kaggle kernel output and has not been published the same way, so its number cannot yet be checked by
+anyone outside the run that produced it.
+
+The general rule for this project: any figure quoted says whether absent classes are in the
+denominator and whether its checkpoint is published.
 
 ## What was not done here
 
-- **The float model cannot be re-run, because its weights were never published.** The only
-  artefact is `cholec_int8.json`; the Hugging Face repository holds that file and nothing else, and
-  the repository carries no `.pt`, `.pth`, `.ckpt` or `.safetensors` checkpoint. So 0.2209 is a
-  recorded training figure that nobody outside that run can reproduce, and the honest status of the
-  float comparison is "not available", not "not attempted".
+- The float comparison was not run in this environment, and it no longer has to be: the float
+  checkpoint is published with a verification script that reproduces 0.2209 on CPU from the public
+  dataset. Torch is not installed here and the box has about 660 MB of free memory, which is not
+  enough for a CPU torch import, so the verification was not re-run locally.
 - Torch is not installed in the environment that produced these numbers and the box has about
   660 MB of free memory, which is not enough for a CPU torch import alongside the rest of the work.
   Even with torch, dequantising the int8 weights into a float model would measure quantisation loss,
