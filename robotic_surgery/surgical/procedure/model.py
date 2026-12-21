@@ -138,6 +138,16 @@ class ProcedurePack:
                     raise PackError(f"step {step.step_id} rpm exceeds the procedure limit")
                 if step.instrument_id and step.instrument_id not in self.instruments:
                     raise PackError(f"step {step.step_id} uses {step.instrument_id}, which the pack does not carry")
+                if step.instrument_id and step.instrument_id not in phase.allowed_instruments:
+                    raise PackError(f"step {step.step_id} uses {step.instrument_id}, which the phase {phase.phase_id} does not allow")
+                if step.instrument_id:
+                    spec = get_spec(step.instrument_id)
+                    if step.force_limit_n > spec.max_tip_force_n:
+                        raise PackError(f"step {step.step_id} force exceeds {step.instrument_id}'s limit")
+                    if step.energy_w > spec.max_energy_w:
+                        raise PackError(f"step {step.step_id} energy exceeds {step.instrument_id}'s limit")
+                    if step.rpm > spec.max_rpm:
+                        raise PackError(f"step {step.step_id} rpm exceeds {step.instrument_id}'s limit")
 
     @property
     def step_count(self) -> int:

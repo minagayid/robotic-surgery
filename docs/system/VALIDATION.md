@@ -34,10 +34,20 @@ Total: 157 tests, including the 70 pre-existing tests for the earlier runtime.
 
 ## Results
 
-All three packs complete end to end: 40, 24, and 29 steps, 4,306 / 3,120 / 3,600
-supervisor decisions, peak contact force 2.84 / 1.80 / 2.33 N against caps of
-12 / 20 / 25 N, counts reconciled, and 6 / 5 / 5 clinician checkpoints recorded.
+All three packs complete end to end: 43, 26, and 32 steps, 4,687 / 4,162 / 5,117 supervisor decisions, peak contact force 2.84 / 1.80 / 2.33 N against caps of 12 / 20 / 25 N, counts reconciled, and 6 / 3 / 4 clinician checkpoints recorded.
 The soak keeps the trocar error at zero and force under the procedure cap.
+
+## Pack consistency pass
+
+Every pack was read back against its own instruments and phases, and the loader
+now enforces what the read found: a step's instrument must be in its phase's
+allow-list, and its force, energy, and rpm must be inside that instrument's
+limits. Three corrections followed from the pass: each case now withdraws every
+working instrument before the final count (three retract steps for the
+cholecystectomy, two for the implant, three for the ovariohysterectomy); the
+dental "verify torque" step was renamed and now verifies position and insertion
+force, because the simulated patient does not measure torque; and the implant
+seating step says in its notes that carrier torque is not modelled.
 
 ## What remains unverified
 

@@ -313,23 +313,26 @@
         },
         {
           "id": "insert_implant",
-          "title": "Insert the implant at controlled torque",
+          "title": "Seat the implant with the torque-limiting carrier",
           "kind": "dwell",
           "instrument": "implant_carrier",
           "duration_s": 1.5,
           "force_limit_n": 15.0,
-          "autonomy": "S2"
+          "autonomy": "S2",
+          "notes": "Carrier torque is not modelled in the simulated patient; the step holds position and force only."
         },
         {
           "id": "verify_torque",
-          "title": "Verify insertion torque and position",
+          "title": "Verify implant position and insertion force",
           "kind": "verify",
           "expected": {
-            "force_n_tolerance": 15.0,
+            "tip_x_mm": 118.0,
+            "tip_x_mm_tolerance": 2.5,
             "rcm_error_mm": 0.0,
             "rcm_error_mm_tolerance": 0.01
           },
-          "autonomy": "S1"
+          "autonomy": "S1",
+          "notes": "Insertion torque is not measured by the simulated patient; the report says so."
         },
         {
           "id": "placement_confirmed",
@@ -344,7 +347,9 @@
       "title": "Closure and accounting",
       "allowed_instruments": [
         "suction_irrigation_5",
-        "elevator_dental"
+        "elevator_dental",
+        "drill_twist_35",
+        "implant_carrier"
       ],
       "required_interlocks": [
         "guide_seated"
@@ -361,6 +366,22 @@
             0.002
           ],
           "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_drill",
+          "title": "Withdraw the final drill",
+          "kind": "retract",
+          "instrument": "drill_twist_35",
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_carrier",
+          "title": "Release and withdraw the implant carrier",
+          "kind": "retract",
+          "instrument": "implant_carrier",
+          "force_limit_n": 8.0,
           "autonomy": "S2"
         },
         {

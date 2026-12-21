@@ -39,14 +39,15 @@ ceiling above the governed S3.
 
 | Pack | Specialty | Species | Phases | Steps | Ceiling |
 |---|---|---|---|---|---|
-| `general_lap_chole` | general | human | 8 | 40 | S2 |
-| `dental_implant` | dental | human | 5 | 24 | S2 |
-| `vet_ovh` | veterinary | canine | 6 | 29 | S2 |
+| `general_lap_chole` | general | human | 8 | 43 | S2 |
+| `dental_implant` | dental | human | 5 | 26 | S2 |
+| `vet_ovh` | veterinary | canine | 6 | 32 | S2 |
 
 Each covers the whole case, not only the therapeutic step: consent and site
 checks, team brief, anesthesia acknowledgement, prophylaxis, baseline counts,
 access, exposure, the therapeutic work with energy and force limits, protected
-structure avoidance, specimen handling, final counts, withdrawal, and handoff.
+structure avoidance, specimen handling, withdrawal of every working instrument,
+final counts, and handoff.
 
 ## Autonomy
 

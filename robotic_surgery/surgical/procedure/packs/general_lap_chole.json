@@ -502,6 +502,8 @@
       "allowed_instruments": [
         "camera_30_10",
         "grasper_maryland_5",
+        "hook_mono_5",
+        "scissors_mono_5",
         "suction_irrigation_5"
       ],
       "required_interlocks": [
@@ -518,6 +520,30 @@
             0.02,
             0.005
           ],
+          "force_limit_n": 4.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_grasper",
+          "title": "Withdraw the grasper under vision",
+          "kind": "retract",
+          "instrument": "grasper_maryland_5",
+          "force_limit_n": 6.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_hook",
+          "title": "Withdraw the hook",
+          "kind": "retract",
+          "instrument": "hook_mono_5",
+          "force_limit_n": 4.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_scissors",
+          "title": "Withdraw the scissors",
+          "kind": "retract",
+          "instrument": "scissors_mono_5",
           "force_limit_n": 4.0,
           "autonomy": "S2"
         },

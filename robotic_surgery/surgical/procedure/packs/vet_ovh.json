@@ -413,7 +413,10 @@
       "allowed_instruments": [
         "suction_irrigation_5",
         "camera_30_10",
-        "retractor_vet"
+        "retractor_vet",
+        "grasper_maryland_5",
+        "grasper_bipolar_5",
+        "scissors_mono_5"
       ],
       "required_interlocks": [
         "facility_approval"
@@ -430,6 +433,30 @@
             0.005
           ],
           "force_limit_n": 5.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_grasper",
+          "title": "Withdraw the grasper",
+          "kind": "retract",
+          "instrument": "grasper_maryland_5",
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_bipolar",
+          "title": "Withdraw the bipolar forceps",
+          "kind": "retract",
+          "instrument": "grasper_bipolar_5",
+          "force_limit_n": 8.0,
+          "autonomy": "S2"
+        },
+        {
+          "id": "withdraw_scissors",
+          "title": "Withdraw the scissors",
+          "kind": "retract",
+          "instrument": "scissors_mono_5",
+          "force_limit_n": 6.0,
           "autonomy": "S2"
         },
         {

@@ -19,6 +19,20 @@ class PackTests(unittest.TestCase):
             self.assertGreaterEqual(pack.step_count, 20)
             self.assertIn(pack.autonomy_ceiling, {"S1", "S2", "S3"})
 
+    def test_every_step_uses_an_instrument_the_phase_allows(self) -> None:
+        for item in available_procedures():
+            pack = load_procedure(item["procedure_id"])
+            for phase in pack.phases:
+                for step in phase.steps:
+                    if step.instrument_id:
+                        self.assertIn(step.instrument_id, phase.allowed_instruments, (pack.procedure_id, phase.phase_id, step.step_id))
+
+    def test_every_pack_instrument_is_actually_used(self) -> None:
+        for item in available_procedures():
+            pack = load_procedure(item["procedure_id"])
+            used = {step.instrument_id for phase in pack.phases for step in phase.steps if step.instrument_id}
+            self.assertEqual(used, set(pack.instruments), pack.procedure_id)
+
     def test_pack_rejects_an_instrument_outside_the_specialty(self) -> None:
         with self.assertRaises(PackError):
             load_pack(
