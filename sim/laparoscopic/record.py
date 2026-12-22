@@ -32,12 +32,13 @@ def run(which: str, seed: int, out_mp4: str, fps: int = 20, width: int = 640,
     if which == "expert":
         result = expert_module.run_episode(env, on_step=capture)
     else:
-        params, norm, _ = policy_module.load(os.path.join(artifacts, "policy_bc.npz"))
+        params, norm, meta = policy_module.load(os.path.join(artifacts, "policy_bc.npz"))
+        use_prev = bool(meta.get("use_prev", True))
         obs = env.reset()
         prev = np.zeros(policy_module.ACT_DIM)
         result = {"success": False, "steps": 0}
         for step in range(1, env_module.MAX_STEPS + 1):
-            action = policy_module.act(params, norm(policy_module.augment(obs, prev)))
+            action = policy_module.act(params, norm(policy_module.features(obs, prev, use_prev)))
             prev = action
             obs, _, done, info = env.step(action)
             frames.append(env.render_frame())

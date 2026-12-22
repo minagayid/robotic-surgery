@@ -9,24 +9,26 @@ from __future__ import annotations
 
 import numpy as np
 
-OBS_DIM = 15  # 11 environment numbers plus the previous 4-number action
+OBS_STATE_DIM = 11  # the environment numbers the instrument can sense
 ACT_DIM = 4
+OBS_DIM = OBS_STATE_DIM + ACT_DIM  # legacy: state plus the previous action
 HIDDEN = 64
 
 
-def init_params(rng: np.random.Generator, hidden: int = HIDDEN) -> dict:
+def init_params(rng: np.random.Generator, hidden: int = HIDDEN,
+                obs_dim: int = OBS_DIM) -> dict:
     def he(fan_in: int, fan_out: int) -> np.ndarray:
         return rng.normal(0.0, np.sqrt(2.0 / fan_in), size=(fan_in, fan_out))
 
     return {
-        "w1": he(OBS_DIM, hidden), "b1": np.zeros(hidden),
+        "w1": he(obs_dim, hidden), "b1": np.zeros(hidden),
         "w2": he(hidden, hidden), "b2": np.zeros(hidden),
         "w3": he(hidden, ACT_DIM), "b3": np.zeros(ACT_DIM),
     }
 
 
 def forward(params: dict, obs: np.ndarray) -> np.ndarray:
-    """Forward pass for a batch of observations, shape (n, OBS_DIM)."""
+    """Forward pass for a batch of observations, shape (n, obs_dim)."""
     h1 = np.tanh(obs @ params["w1"] + params["b1"])
     h2 = np.tanh(h1 @ params["w2"] + params["b2"])
     return np.tanh(h2 @ params["w3"] + params["b3"])
@@ -47,17 +49,33 @@ def augment(obs: np.ndarray, prev_action: np.ndarray) -> np.ndarray:
     The scripted expert is a phase machine and the raw 11-number observation
     does not say which phase it is in. The previous command does, and it is a
     normal proprioceptive signal on a real instrument.
+
+    This is the legacy input. It is kept because the committed
+    ``artifacts/policy_bc.npz`` was trained on it, but training on it is what
+    made the policy unreproducible: at run time the previous action is the
+    policy's own smooth output, not the expert's saturated one, so the phase
+    signal the network learned to read is not there. See
+    docs/LAPAROSCOPIC_SIM.md.
     """
     return np.concatenate([np.asarray(obs, dtype=float),
                            np.asarray(prev_action, dtype=float)])
 
 
+def features(obs: np.ndarray, prev_action: np.ndarray | None = None,
+             use_prev: bool = True) -> np.ndarray:
+    """The input vector for one observation, in the layout the weights expect."""
+    if use_prev:
+        return augment(obs, np.zeros(ACT_DIM) if prev_action is None else prev_action)
+    return np.asarray(obs, dtype=float)
+
+
 class RunningNorm:
     """Observation normaliser, saved with the weights."""
 
-    def __init__(self, mean: np.ndarray | None = None, std: np.ndarray | None = None):
-        self.mean = np.zeros(OBS_DIM) if mean is None else mean
-        self.std = np.ones(OBS_DIM) if std is None else std
+    def __init__(self, mean: np.ndarray | None = None, std: np.ndarray | None = None,
+                 dim: int = OBS_DIM):
+        self.mean = np.zeros(dim) if mean is None else mean
+        self.std = np.ones(dim) if std is None else std
 
     def fit(self, obs: np.ndarray) -> None:
         self.mean = obs.mean(axis=0)
@@ -82,4 +100,10 @@ def load(path: str) -> tuple[dict, RunningNorm, dict]:
     params = {k[2:]: data[k] for k in data.files if k.startswith("p_")}
     norm = RunningNorm(data["norm_mean"], data["norm_std"])
     extra = {k[5:]: data[k] for k in data.files if k.startswith("meta_")}
+    if "use_prev" in extra:
+        extra["use_prev"] = bool(extra["use_prev"])
+    else:
+        # Weights saved before the feature layout was recorded: the only layout
+        # that existed then was the state plus the previous action.
+        extra["use_prev"] = int(params["w1"].shape[0]) == OBS_DIM
     return params, norm, extra

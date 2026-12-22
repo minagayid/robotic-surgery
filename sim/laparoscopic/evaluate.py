@@ -40,8 +40,9 @@ def main() -> None:
             "max_rcm_error_mm": max(r["max_rcm_error_mm"] for r in rows),
         }
     else:
-        params, norm, _ = policy_module.load(args.weights)
-        result = train_bc.evaluate(params, norm, args.episodes, args.seed0, noise=args.noise)
+        params, norm, meta = policy_module.load(args.weights)
+        result = train_bc.evaluate(params, norm, args.episodes, args.seed0, noise=args.noise,
+                                   use_prev=bool(meta.get("use_prev", True)))
         result["policy"] = "learned"
         result["weights"] = args.weights
         result["noise_m"] = args.noise
