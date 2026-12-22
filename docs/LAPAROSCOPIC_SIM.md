@@ -219,3 +219,46 @@ evidence about tissue, two-instrument handover, or a real instrument.
 in behaviour. Neither is needed for the default recipe: DAgger defaults to 0
 rounds now because the noise-based demonstrations already cover the states the
 policy visits.
+
+## Vision only, 2026-12-22
+
+Every learned policy in this repository reads the 11-number state; nothing here
+had ever tried to see. `sim/laparoscopic/vision_baseline.py` closes that gap as
+far as a dependency-free linear model can, and records where it stops.
+
+The setup is the honest one: demonstrations are noisy expert rollouts rendered
+through the endoscope camera, the observation is the frame box-averaged to 60x80
+and cropped to the work box (about 6,700 numbers), the model is a fixed random
+projection to 1024 dimensions plus a ridge read-out fitted in closed form, and
+evaluation is closed loop on seeds nothing was fitted on.
+
+| Model | Closed-loop success | Mean placement error |
+|---|---|---|
+| Linear read-out, 60x80 frames, four demonstration seeds | 1-3 of 16 | 30-43 mm |
+| The same model, one earlier crop variant | 7 of 16 | 34 mm |
+| State-only policy of `train_bc.py` | 40/40 (seeds 600-639) | 2.15 mm |
+
+Two things are visible in those numbers. The spread across seeds is the first:
+this is not a policy that either works or does not, it is one whose behaviour
+depends on which thirty demonstrations it saw and on details as small as where
+the crop falls, which is what a linear read-out of pixels looks like when the
+task needs discrete decisions. The second is resolution: at a 15x20 grid the
+10 mm block is under two pixels and an exploratory run of the same model never
+picked it up at all (0 of 20, placement error equal to the pad separation, so
+the block never left the source pad), while at 60x80 the block is about five
+pixels, the instrument reaches it, and the failures move to the phase
+boundaries: the jaws close on the way down because a linear model averages
+"descend" and "close" into one command.
+
+Iterative relabelling did not rescue it (3/16 before, 2-4/16 after three DAgger
+rounds, in the exploratory harness). The fix is a nonlinearity the model does
+not have: a convolutional encoder trained end to end, which needs a framework
+this repository deliberately does not depend on, or a camera resolution where
+the block is a stable shape rather than five pixels, or several hundred
+demonstrations. None of those is a flag on the script.
+
+What this changes in the project's claims: nothing about the state policy, which
+stands as measured, and nothing about the learning pipeline, whose policy is
+still nearest-neighbour retrieval over mock records. What it adds is a measured
+statement where there was none: the repository can now say what a cheap vision
+policy reaches on this task, and why that is not a controller.

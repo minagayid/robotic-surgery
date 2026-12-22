@@ -1,0 +1,22 @@
+{
+  "episodes": 30,
+  "samples": 5998,
+  "grid": "60x80",
+  "features": 6480,
+  "rounds": [
+    {
+      "name": "linear",
+      "episodes": 16,
+      "success": 3,
+      "success_rate": 0.188,
+      "mean_placement_error_mm": 31.6,
+      "median_steps": 350.0
+    }
+  ],
+  "eval_block": [
+    700,
+    715
+  ],
+  "seconds": 47.2,
+  "note": "A linear read-out of the rendered frames does not close this loop; see the module docstring and docs/LAPAROSCOPIC_SIM.md."
+}

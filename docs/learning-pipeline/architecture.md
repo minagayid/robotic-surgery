@@ -48,6 +48,20 @@ The base reference runtime elsewhere in this repository is also a local
 simulation; it has no hardware driver, validated robot model, deterministic
 real-time loop, or independent safety controller.
 
+### A real vision policy, measured next to the simulator
+
+The policy in this package is still nearest-neighbour retrieval over mock
+records, and nothing in this document changes that. What exists now is a real
+attempt at the same question in the one place the repository can run it: a
+linear read-out of rendered endoscope frames, trained on noisy expert
+demonstrations and evaluated closed loop in the transfer task, reaching 1-3 of
+16 episodes against 40/40 for the state policy. The script and the numbers are
+in `sim/laparoscopic/vision_baseline.py` and
+[docs/LAPAROSCOPIC_SIM.md](../LAPAROSCOPIC_SIM.md#vision-only-2026-12-22).
+Wiring that into these six layers would mean the pipeline consuming the
+simulator, which is a design change rather than a backend flag, and it would
+still leave perception, retargeting and the planner as mocks.
+
 ## Research directions
 
 Human-video perception and robot-action learning require separate evidence.
