@@ -94,10 +94,11 @@ records what fixed it.
 
 Two vision policies exist as measured experiments, not as shipped controllers:
 a linear read-out of the rendered frames (`vision_baseline.py`, 1-3 of 16
-closed-loop episodes) and a small convolutional encoder
-(`vision_cnn.py`, 9-10 of 16 on one set of demonstrations and 1-6 of 16 on
-another, with torch as an optional extra). The state-only policy above is still
-the one that works. Numbers and interpretation are in
+closed-loop episodes) and a small convolutional encoder (`vision_cnn.py`, 0 to
+11 of 16 depending on the training seed alone, with torch as an optional extra).
+The state-only policy above is still the one that works: on these frames the
+vision policy's outcome is dominated by initialization and by which
+demonstrations it saw, not by how many. Numbers and interpretation are in
 [docs/LAPAROSCOPIC_SIM.md](../../docs/LAPAROSCOPIC_SIM.md#vision-only-2026-12-22).
 
 ## What is real and what is simplified

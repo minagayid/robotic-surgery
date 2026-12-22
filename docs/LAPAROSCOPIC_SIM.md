@@ -269,28 +269,52 @@ policy reaches on this task, and why that is not a controller.
 convolutional encoder (16-32-32 channels, 64-unit head) trained with Adam on
 mean squared action error, on the same frames and the same noisy demonstrations.
 Torch is an optional extra (`pip install -e ".[vision]"`); the core package and
-CI still run without it. 60 demonstrations, 60 epochs, about 80 s on one CPU
-core, 16 closed-loop episodes per block:
+CI still run without it. One configuration throughout: 60 epochs, batch 128,
+learning rate 1e-3, 16 closed-loop episodes per block, blocks 700-715 and
+800-815, nothing selected on either block.
 
-| Demonstrations | Block 700-715 | Block 800-815 | Mean placement error |
-|---|---|---|---|
-| seed A (episodes 100-159) | 9/16 | 10/16 | 10-23 mm |
-| seed B (episodes 600-659) | 1/16 | 6/16 | 11-12 mm |
-| Linear read-out, same frames, four seeds | 1-3/16 | - | 30-43 mm |
-| State-only policy of `train_bc.py` | 40/40 (seeds 600-639) | - | 2.15 mm |
+| Configuration | Block 700-715 | Block 800-815 |
+|---|---|---|
+| 60 demonstrations, training seed 0 | 11/16 | 8/16 |
+| 60 demonstrations, training seed 1 | 3/16 | 4/16 |
+| 60 demonstrations, training seed 2 | 0/16 | 0/16 |
+| 60 demonstrations, training seed 3 | 2/16 | 2/16 |
+| 150 demonstrations (episodes 100-249), all rollouts | 0/16 | 1/16 |
+| 150 demonstrations, successful rollouts only (89 of 150) | 5/16 | 7/16 |
+| Linear read-out of the same frames, four demonstration seeds | 1-3/16 | - |
+| State-only policy of `train_bc.py` | 40/40 on seeds 600-639 | - |
 
-Three things are worth reading off it. The nonlinearity is worth three to five
-times the linear read-out on identical inputs (9-10 against 1-3 of 16), so the
-linear ceiling was a model limitation as well as a resolution one. The
-demonstration seed still dominates: the same recipe with sixty different
-demonstrations lands at 1 and 6 of 16, so the bottleneck has moved from the
-architecture to the data. And the failures are precision, not blindness: on the
-weak seed the mean placement error is 11-12 mm against a 3 mm success radius,
-so the block reaches the right part of the pad and misses the tolerance.
+**Correction, 2026-12-22.** An earlier version of this section reported 9/16 and
+10/16 for the convolutional encoder. Those were the best of four training seeds
+on one set of demonstrations, not a typical result: the same data and the same
+recipe with three other initialization seeds gives 3/16 and 4/16, 0/16 and 0/16,
+and 2/16 and 2/16. The corrected claim is the table above.
 
-Two things did not help, both measured: one DAgger round on top of the 60-epoch
-model dropped it from 9/16 to 2/16, and 120 demonstrations trained for only 35
-epochs reached 0/16 at 21-29 mm, which is undertrained rather than overfitted.
-The next honest step is not another architecture but a fixed evaluation protocol
-and several hundred demonstrations, which is minutes of CPU per seed and the
-reason the seed spread above is only two points wide.
+What the table says, in order of how much it matters:
+
+1. **The spread is the result.** At a fixed configuration, changing nothing but
+   the training seed moves the success count from 0 to 11 of 16. No comparison
+   between data sizes means anything until that spread is smaller than the
+   effect being measured, and it is not.
+2. **Demonstration count is not the lever, and failed rollouts are part of the
+   poison.** Growing the demonstrations from 60 to 150 made the policy worse
+   (0-1 of 16), which cannot be a data-scarcity effect because the 150 set
+   contains the 60 set. Dropping the rollouts the noisy expert itself failed
+   (89 of 150 succeed) recovers it to 5-7 of 16, so bad demonstrations do
+   damage; but it does not beat the best 60-demonstration run, so filtering is
+   not the whole story either.
+3. **The failures are precision, not blindness.** Mean placement error on the
+   weak runs is 15-55 mm against a 3 mm success radius, and the good runs sit at
+   10-23 mm: the block usually reaches the right part of the pad and misses the
+   tolerance, or is never picked up at all when the run is bad.
+4. **Two things did not help, both measured.** One DAgger round on a 60-epoch
+   model dropped it from 9/16 to 2/16, and 120 demonstrations at 35 epochs
+   reached 0/16 at 21-29 mm, undertrained rather than overfitted.
+
+The honest next step is not another architecture and not more demonstrations:
+it is a training procedure whose outcome does not swing from 0 to 11 of 16 on
+the initialization seed, which probably means several trained models per
+condition and reporting the distribution rather than one run, and only then
+asking what data size buys. Until that exists, the vision path stays an
+experiment and the state-only policy remains the result that works.
+

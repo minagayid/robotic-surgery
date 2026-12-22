@@ -79,25 +79,40 @@ def frame_features(frame: np.ndarray) -> np.ndarray:
     return small[CROP_Y:-CROP_Y, CROP_X:-CROP_X].astype(np.uint8)
 
 
-def collect(episodes: int, seed0: int, sigma: float, rng: np.random.Generator):
+def collect(episodes: int, seed0: int, sigma: float, rng: np.random.Generator,
+            success_only: bool = False):
+    """Demonstrations from the scripted expert, optionally only successful ones.
+
+    With action noise the expert itself fails often (89 of 150 rollouts at sigma
+    0.2), and a failed rollout is a trajectory where the phase machine is stuck
+    or recovering. ``success_only`` drops those, which is the control that
+    separates "more data" from "more bad data".
+    """
     frames, acts = [], []
+    kept = 0
     for i in range(episodes):
         env = env_module.TransferEnv(seed=seed0 + i, render=True, width=WIDTH,
                                      height=HEIGHT, randomize=True)
         ex = expert_module.ExpertPolicy()
         ex.reset()
         obs = env.reset()
+        ep_frames, ep_acts = [], []
         for step in range(1, env_module.MAX_STEPS + 1):
             action = ex.act(obs, env.jaw, step)
-            frames.append(frame_features(env.render_frame()))
-            acts.append(action.astype(np.float32))
+            ep_frames.append(frame_features(env.render_frame()))
+            ep_acts.append(action.astype(np.float32))
             used = action
             if sigma > 0.0:
                 used = np.clip(action + rng.normal(0.0, sigma, 4), -1.0, 1.0)
             obs, _, _, info = env.step(used)
             if info["success"] or ex.done:
                 break
+        if not success_only or env.success():
+            frames.extend(ep_frames)
+            acts.extend(ep_acts)
+            kept += 1
         env.close()
+    print(f"  kept {kept} of {episodes} rollouts", flush=True)
     return np.stack(frames), np.stack(acts)
 
 
@@ -142,27 +157,44 @@ def build_net(h: int, w: int, hidden: int = 64):
 
 
 def train_net(net, frames: np.ndarray, acts: np.ndarray, epochs: int, seed: int = 0,
-              batch: int = 128, lr: float = 1e-3) -> None:
+              batch: int = 128, lr: float = 1e-3, state: dict | None = None) -> dict:
+    """Train for ``epochs`` more epochs, optionally continuing a saved state.
+
+    ``state`` carries the optimizer, the generator and the epoch count, so a run
+    split across several invocations is the same run: this sandbox has one CPU
+    core and a per-invocation time limit, and a 300-episode set needs more than
+    one of them.
+    """
     torch = _torch()
     torch.manual_seed(seed)
-    x = torch.from_numpy(frames.astype(np.float32) / 255.0).permute(0, 3, 1, 2)
-    y = torch.from_numpy(acts)
+    # keep the frames as uint8 and scale them per batch: a 300-episode set is
+    # 60k frames, and a float32 copy of that does not fit in the memory this
+    # experiment is meant to run in
+    x = torch.from_numpy(np.ascontiguousarray(frames))
+    y = torch.from_numpy(np.asarray(acts, dtype=np.float32))
     opt = torch.optim.Adam(net.parameters(), lr=lr)
     loss_fn = torch.nn.MSELoss()
     gen = torch.Generator().manual_seed(seed)
+    done = 0
+    if state is not None:
+        opt.load_state_dict(state["opt"])
+        gen.set_state(state["gen"])
+        done = int(state["epochs"])
     n = len(x)
     for epoch in range(epochs):
         order = torch.randperm(n, generator=gen)
         total = 0.0
         for start in range(0, n, batch):
             idx = order[start:start + batch]
+            xb = x[idx].float().div_(255.0).permute(0, 3, 1, 2)
             opt.zero_grad()
-            loss = loss_fn(net(x[idx]), y[idx])
+            loss = loss_fn(net(xb), y[idx])
             loss.backward()
             opt.step()
             total += float(loss) * len(idx)
-        if (epoch + 1) % 20 == 0:
-            print(f"  epoch {epoch + 1} loss {total / n:.5f}", flush=True)
+        if (epoch + 1) % 20 == 0 or epoch + 1 == epochs:
+            print(f"  epoch {done + epoch + 1} loss {total / n:.5f}", flush=True)
+    return {"opt": opt.state_dict(), "gen": gen.get_state(), "epochs": done + epochs}
 
 
 def evaluate(net, episodes: int, seed0: int) -> dict:
@@ -188,13 +220,21 @@ def main() -> None:
     ap.add_argument("--episodes", type=int, default=60)
     ap.add_argument("--epochs", type=int, default=60)
     ap.add_argument("--demo-noise", type=float, default=0.2)
+    ap.add_argument("--success-only", action="store_true",
+                    help="keep only rollouts the expert completed")
     ap.add_argument("--eval-episodes", type=int, default=16)
     ap.add_argument("--eval-seed0", type=int, default=700)
+    ap.add_argument("--eval-blocks", default=None,
+                    help="comma-separated block starts, e.g. 700,800; overrides --eval-seed0")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--cache", default=None,
                     help="npz file of collected frames and actions, reused across runs")
     ap.add_argument("--collect-only", action="store_true",
                     help="collect (or reuse) the demonstrations and stop")
+    ap.add_argument("--resume", action="store_true",
+                    help="continue training the checkpoint already at --model-path")
+    ap.add_argument("--model-path", default=None, help="where to save or resume the weights")
+    ap.add_argument("--report", default=None, help="where to write the run report")
     args = ap.parse_args()
 
     _torch()
@@ -209,21 +249,34 @@ def main() -> None:
         print(f"reused {args.cache}: {frames.shape}", flush=True)
     else:
         frames, acts = collect(args.episodes, seed0=100 + args.seed, sigma=args.demo_noise,
-                               rng=rng)
+                               rng=rng, success_only=args.success_only)
         if args.cache:
             np.savez_compressed(args.cache, frames=frames, acts=acts)
             print(f"wrote {args.cache}: {frames.shape}", flush=True)
     if args.collect_only:
         return
     net = build_net(frames.shape[1], frames.shape[2])
-    train_net(net, frames, acts, args.epochs, seed=args.seed)
-    result = evaluate(net, args.eval_episodes, args.eval_seed0)
-    report = {"episodes": args.episodes, "epochs": args.epochs, "frames": int(len(frames)),
-              "demo_noise": args.demo_noise, "eval_block":
-              [args.eval_seed0, args.eval_seed0 + args.eval_episodes - 1],
-              "result": result, "seconds": round(time.time() - t0, 1)}
+    state = None
+    if args.resume and args.model_path and os.path.exists(args.model_path):
+        import torch
+        ckpt = torch.load(args.model_path)
+        net.load_state_dict(ckpt["model"])
+        state = ckpt
+        print(f"resumed {args.model_path} at {ckpt['epochs']} epochs", flush=True)
+    state = train_net(net, frames, acts, args.epochs, seed=args.seed, state=state)
+    if args.model_path:
+        import torch
+        torch.save({"model": net.state_dict(), **state}, args.model_path)
+
+    blocks = ([int(b) for b in args.eval_blocks.split(",")] if args.eval_blocks
+              else [args.eval_seed0])
+    results = {f"block_{b}": evaluate(net, args.eval_episodes, b) for b in blocks}
+    report = {"episodes": args.episodes, "epochs": state["epochs"], "frames": int(len(frames)),
+              "demo_noise": args.demo_noise, "seed": args.seed,
+              "eval_blocks": [[b, b + args.eval_episodes - 1] for b in blocks],
+              "results": results, "seconds": round(time.time() - t0, 1)}
     print(json.dumps(report, indent=2))
-    out = os.path.join("artifacts", "vision_cnn.json")
+    out = args.report or os.path.join("artifacts", "vision_cnn.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=2)
     print("wrote", out)
