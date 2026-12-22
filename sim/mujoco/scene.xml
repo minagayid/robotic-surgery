@@ -25,4 +25,14 @@
             rgba="0.90 0.20 0.20 1"/>
     </body>
   </worldbody>
+  <equality>
+    <!-- The grip: a compliant weld between the tip and the block, switched on
+         when the jaws close on the block and off when they open. It is a
+         constraint, not a teleport: the block lags under acceleration, swings on
+         the jaws, and comes out when the load or the speed beats the stiffness
+         set here. A rigid weld (solref 0.02 1 is 0.2 ms of stiffness time, not
+         the default 2 ms) threw the block metres; see docs/MUJOCO_PORT.md. -->
+    <weld name="grasp" body1="tip" body2="block" active="false"
+          solref="0.02 1" solimp="0.9 0.95 0.001"/>
+  </equality>
 </mujoco>

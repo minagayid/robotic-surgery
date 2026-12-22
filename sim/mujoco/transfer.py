@@ -8,12 +8,16 @@ against the MuJoCo port with the same recipe the PyBullet policy used.
     python3 sim/mujoco/transfer.py --engines mujoco,pybullet --episodes 40
     python3 sim/mujoco/transfer.py --train-on mujoco --out artifacts/policy_mujoco.npz
 
-Measured 2026-12-22, seeds 600-639, 40 episodes per cell:
+Measured 2026-12-23, seeds 600-639, 40 episodes per cell:
 
 | Policy | In PyBullet | In the MuJoCo port |
 |---|---|---|
-| Trained in PyBullet (`policy_bc_recovery.npz`) | 40/40, 2.15 mm | 37/40, 5.26 mm |
-| Trained in MuJoCo (`policy_mujoco.npz`) | 22/40, 15.04 mm | 40/40, 0.21 mm |
+| Trained in PyBullet (`policy_bc_recovery.npz`) | 40/40, 2.15 mm | 37/40, 5.17 mm |
+| Trained in MuJoCo (`policy_mujoco.npz`) | 34/40, 11.09 mm | 40/40, 0.32 mm |
+
+The training seed moves these numbers as much as the grasp does: see the
+three-seed table in docs/MUJOCO_PORT.md, which is the comparison that isolates
+the port's grasp mechanism.
 
 Before the port's tip offset was fixed (see docs/MUJOCO_PORT.md), the
 PyBullet-trained policy scored 0/40 in the port with a mean placement error of

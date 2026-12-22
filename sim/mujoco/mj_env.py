@@ -14,8 +14,9 @@ than the tool tip, so every number was 129 mm away in z and a policy trained in
 the other engine scored 0 of 40 here. See docs/MUJOCO_PORT.md.
 
 Where it differs from the PyBullet environment, and why, is written down in
-docs/MUJOCO_PORT.md: the grip is a kinematic carry rather than a contact (a
-rigid weld on a 10 g body throws it metres), friction is 1.5 rather than 6.0
+docs/MUJOCO_PORT.md: the grip is a compliant weld rather than a contact or a
+kinematic carry (a rigid weld on a 10 g body throws it metres, and force-limited
+jaw pads extrude the block), friction is 1.5 rather than 6.0
 (mu 6.0 on both bodies gives no usable contact at all), and the instrument's
 tip is placed by the same analytic remote-centre-of-motion kinematics the
 PyBullet environment commands, with the tip body acting as a marker.
@@ -72,6 +73,7 @@ class MJTransferEnv:
         self.block_qpos = self.model.jnt_qposadr[self.model.joint("block_free").id]
         self.block_qvel = self.model.jnt_dofadr[self.model.joint("block_free").id]
         self.tip_mocap = self.model.body_mocapid[self.model.body("tip").id]
+        self.grasp_eq = self.model.equality("grasp").id
         self.reset()
 
     # ---------------------------------------------------------------- scene
@@ -100,7 +102,7 @@ class MJTransferEnv:
         self.tip = joints_to_tip(0.0, 0.0, 0.10 + SHAFT_TO_TIP)
         self.jaw = 1.0
         self.held = False
-        self.offset = np.zeros(3)
+        self.data.eq_active[self.grasp_eq] = 0
         self.steps = 0
         self.max_rcm_error = 0.0
         self._place_tip()
@@ -155,10 +157,6 @@ class MJTransferEnv:
         self.jaw = float(np.clip(self.jaw + action[3] * JAW_RATE, 0.0, 1.0))
         self._update_grasp()
         for _ in range(SUBSTEPS):
-            if self.held:
-                # Kinematic carry: the block keeps the offset it was grasped at.
-                self.data.qpos[self.block_qpos:self.block_qpos + 3] = self.tip + self.offset
-                self.data.qvel[self.block_qvel:self.block_qvel + 6] = 0.0
             self._place_tip()
             mujoco.mj_step(self.model, self.data)
         self._place_tip()
@@ -169,13 +167,31 @@ class MJTransferEnv:
         return self.observation(), 1.0 if info["success"] else -0.01, done, info
 
     def _update_grasp(self) -> None:
+        """Switch the compliant weld in scene.xml on when the jaws close on the block.
+
+        Until 2026-12-23 the block was teleported to a fixed offset from the tip on
+        every substep, so the grasp could not fail and the dynamics a policy met
+        here were not the dynamics of any other engine. The weld is a constraint
+        with finite stiffness: the block lags when the tip accelerates, swings on
+        the jaws, and comes out when the load beats the stiffness. A rigid weld
+        (the solver default, 2 ms of stiffness time) throws a 10 g block metres;
+        the 0.2 ms in scene.xml does not.
+        """
         block = self.block_position()
         near = float(np.linalg.norm(block - self.tip)) < GRIP_RADIUS
-        if not self.held and self.jaw < 0.5 and near:
-            self.held = True
-            self.offset = block - self.tip
-        elif self.held and self.jaw > 0.6:
-            self.held = False
+        closed = bool(self.jaw < 0.5 and near)
+        if closed and not self.held:
+            # weld data: anchor (3), relative position (3), relative quaternion (3),
+            # then the impedance and torque scales. The offset belongs in slots 3-6;
+            # in the anchor slot the weld drags the block to the world origin.
+            eq = self.model.eq_data[self.grasp_eq]
+            eq[0:3] = [0.0, 0.0, 0.0]
+            eq[3:6] = block - self.tip
+            eq[6:9] = [1.0, 0.0, 0.0]
+            self.data.eq_active[self.grasp_eq] = 1
+        elif not closed and self.held:
+            self.data.eq_active[self.grasp_eq] = 0
+        self.held = closed
 
     # --------------------------------------------------------------- camera
     def render_frame(self) -> np.ndarray:

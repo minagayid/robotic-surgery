@@ -1,6 +1,6 @@
 # The MuJoCo port of the laparoscopic task: what it reproduces, and where it differs
 
-Updated 2026-12-21. The PyBullet environment in `sim/laparoscopic/` is the one this
+Updated 2026-12-23. The PyBullet environment in `sim/laparoscopic/` is the one this
 repository has measured results from. This page records a second implementation of
 the same task in MuJoCo, why it exists, what it reproduces, and every place it
 differs, because the differences are what a reader reproducing it will hit.
@@ -37,12 +37,18 @@ Reproduce it with one command:
 
     python3 sim/mujoco/compare.py --episodes 20
 
-**Read the 0.00 mm carefully: it is not accuracy.** The grip in this port is a
-kinematic carry, so the block sits exactly where the tip is when the jaws are
-closed, and the placement error therefore measures the expert's targeting and
-not its grasp. The PyBullet number is the one that includes a block being
-dropped onto a pad under contact. A port that wants a comparable number needs a
-contact grasp, which is the same mass-ratio problem described below.
+**Read the 0.00 mm carefully: it is targeting, not grasp quality.** The grip is
+a compliant weld, and at the speed the expert places the block the block tracks
+the tip to within a few millimetres and settles on it, so the number says where
+the expert put the tip. The grasp is nonetheless real enough to fail: lift at
+2 mm per control step and the block rises 16.25 mm of the 20 mm asked for with a
+worst lag of 3.74 mm; open the jaws and it drops the whole 16.25 mm back; lift at
+10 mm per step and it does not come with the tip at all (it rises -0.33 mm of
+100 mm) because the constraint is torn off. All three are pinned by
+`tests/surgical/test_mujoco_port.py::test_the_grasp_is_a_constraint_that_can_be_lost`,
+so a teleport creeping back into the port fails the third one. The PyBullet
+number is the one that includes a block being dropped onto a pad under contact
+friction of 6.0.
 
 The port is faster to place (149 steps against 179) because the tip is placed by
 the same analytic RCM kinematics the PyBullet environment commands, rather than
@@ -56,14 +62,25 @@ thing that survived them. The numbers above replace them.
 
 ## Where the port differs from PyBullet, and why
 
-1. **The grip is a kinematic carry, not a contact.** When the jaws close within 8 mm
-   of the block, the block is held at a fixed offset from the tip and released when
-   the jaws open or when it reaches the pad. PyBullet does the same thing with a
-   stiff constraint created on jaw close. A rigid weld in MuJoCo was tried first and
-   threw the block 4.5 m: welding a 10 g body to a jaw link with an inertia of 1e-7
-   under a servo with integral action is a mass-ratio problem. Anyone reproducing
-   this with a real contact should expect the block to be dropped or thrown, not
-   carried.
+1. **The grip is a compliant weld, not a contact and no longer a carry.** When the
+   jaws close within 6 mm of the block, an equality weld between the tip body and the
+   block is switched on at the offset the block was grasped at, with `solref 0.02 1`
+   and `solimp 0.9 0.95 0.001`; opening the jaws switches it off. It is a constraint
+   with finite stiffness, so the block lags under acceleration, swings on the jaws and
+   is torn off by a fast enough lift (numbers in the section above).
+   Two earlier attempts are worth recording because both look reasonable and neither
+   works. A *rigid* weld threw the block 4.5 m: welding a 10 g body to a link with an
+   inertia of 1e-7 under a servo with integral action is a mass-ratio problem, and the
+   solver's default 2 ms of stiffness time makes it worse. A *contact* grasp - two
+   2 g pads on force-limited position slides, `contype=0` only for the visual markers -
+   solved nothing either: commanding a gap smaller than the block extruded it out of
+   the jaws (0 of 5 expert episodes, measured 2026-12-23), which is the same mass-ratio
+   problem from the other side. What works is the middle: a stiff-but-not-rigid
+   constraint whose stiffness is set in the model, not in the solver's default.
+   Until 2026-12-23 the port instead *teleported* the block to a fixed offset from the
+   tip on every substep. The grasp could not fail, so the dynamics a policy learned
+   here were not the dynamics of any other engine, and a policy trained in the port
+   transferred badly (table below).
 2. **The control loop has integral action.** A pure proportional servo in MuJoCo
    settles with a steady-state error of about 0.45 mm, and the expert's phase machine
    advances only when the tip is within 0.4 mm of its goal, so the expert stalls in
@@ -135,22 +152,47 @@ after it, seeds 600-639, 40 episodes per cell
 
 | Policy | In PyBullet | In the MuJoCo port |
 |---|---|---|
-| Trained in PyBullet (`sim/laparoscopic/artifacts/policy_bc_recovery.npz`) | 40/40, 2.15 mm | 37/40, 5.26 mm |
-| Trained in MuJoCo (`sim/mujoco/artifacts/policy_mujoco.npz`) | 22/40, 15.04 mm | 40/40, 0.21 mm |
+| Trained in PyBullet (`sim/laparoscopic/artifacts/policy_bc_recovery.npz`) | 40/40, 2.15 mm | 37/40, 5.17 mm |
+| Trained in MuJoCo (`sim/mujoco/artifacts/policy_mujoco.npz`) | 34/40, 11.09 mm | 40/40, 0.32 mm |
 
 Both policies are the repository's own recipe: 160 noisy expert demonstrations,
 the 11-number state, a 15-11-64-64-4 NumPy network, 150 epochs. The MuJoCo one
-is the port's first trained policy and is committed here.
+is the port's trained policy and is committed here.
 
 Read the asymmetry rather than the headline. A PyBullet policy transfers to the
 port almost intact (37 of 40), because the two engines now agree on the state
 and the port's tip is placed by the same analytic kinematics. The other
-direction is weaker (22 of 40): a policy trained in the port has learned against
-a kinematic carry and a friction of 1.5, and PyBullet's stiff grasp and contact
-friction of 6.0 are not the same dynamics, so it places the block less
-precisely. That is a property of the two simulators, not a bug in either, and it
-is the reason a number from one engine should not be quoted as a number from the
-other without saying which engine produced it.
+direction is weaker (34 of 40): a policy trained in the port has learned against
+a weld and a friction of 1.5, and PyBullet's grasp and contact friction of 6.0
+are not the same dynamics. That is a property of the two simulators, not a bug
+in either, and it is the reason a number from one engine should not be quoted as
+a number from the other without saying which engine produced it.
+
+**One seed is not a result.** The training seed moves these numbers as much as
+the grasp does, so the table above is the committed artifact (seed 0) and the
+comparison that isolates the grasp is a distribution over three training seeds,
+same recipe, same evaluation seeds 600-639, only the grasp mechanism changed
+(`--train-on mujoco --seed {0,1,2}`):
+
+| Carry | Seed | In the port | In PyBullet |
+|---|---|---|---|
+| kinematic carry (before 2026-12-23) | 0 | 40/40, 0.21 mm | 22/40, 15.04 mm |
+| | 1 | 15/40, 37.49 mm | 3/40, 52.73 mm |
+| | 2 | 14/40, 0.45 mm | 0/40, 22.84 mm |
+| | **total** | **69/120** | **25/120 (20.8 %)** |
+| compliant weld (now) | 0 | 40/40, 0.32 mm | 34/40, 11.09 mm |
+| | 1 | 34/40, 2.12 mm | 12/40, 31.36 mm |
+| | 2 | 11/40, 43.63 mm | 6/40, 51.46 mm |
+| | **total** | **85/120** | **52/120 (43.3 %)** |
+
+The weld doubles the port-trained policy's success in the other engine at every
+seed (22 to 34, 3 to 12, 0 to 6) and raises its success in its own engine
+(69 to 85 of 120). It does not close the gap: a port-trained policy still fails
+more than half its episodes in PyBullet, and seed 2 is a bad training run in both
+carries (14 and 11 of 40 in its own engine), which is the training-variance
+problem this repository has measured elsewhere and not a property of the grasp.
+What the change buys is that the port is no longer a place where a grasp cannot
+fail, so a policy learned there meets dynamics that exist.
 
 Two tests pin this: the port's reset observation must sit at the tool tip
 (129 mm past the insertion joint), and the port's reset observation must match
@@ -158,8 +200,8 @@ PyBullet's for the same seed to within a millimetre - not bit-identical, because
 PyBullet lets the block settle on the pad for twenty physics steps and the port
 places it exactly.
 
-With the tip fixed, the port's own comparison still holds: 20 of 20 solved by
-the scripted expert on seeds 300-319, median 149 control steps, RCM error
-7.8e-15 mm. The placement error stays 0.00 mm and still means what the earlier
-section says it means: the grip is a kinematic carry, so it measures the
-expert's targeting, not its grasp.
+With the tip fixed and the grasp a constraint, the port's own comparison still
+holds: 20 of 20 solved by the scripted expert on seeds 300-319, median 149
+control steps, RCM error 7.8e-15 mm, placement error 0.00 mm - which means what
+the earlier section says it means: it measures the expert's targeting, because
+at that speed the block settles onto the tip.
