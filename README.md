@@ -1,5 +1,7 @@
 # Robotic Surgery
 
+[Run the simulation](#run-locally) · [Trace the workflow](#implemented-flow) · [Read safety limits](#engineering-and-safety-boundaries)
+
 An offline research codebase combining a deterministic host-side safety
 reference, robotics mechanics calculations, and an absorbed mock-first video
 learning pipeline.
