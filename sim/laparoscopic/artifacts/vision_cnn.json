@@ -1,0 +1,17 @@
+{
+  "episodes": 60,
+  "epochs": 60,
+  "frames": 11965,
+  "demo_noise": 0.2,
+  "eval_block": [
+    700,
+    715
+  ],
+  "result": {
+    "episodes": 16,
+    "success": 9,
+    "success_rate": 0.562,
+    "mean_placement_error_mm": 22.9
+  },
+  "seconds": 86.4
+}

@@ -14,6 +14,8 @@ dependencies = ["numpy>=1.24", "PyYAML>=6.0"]
 ml = ["torch>=2.1", "opencv-python>=4.8", "mediapipe>=0.10", "transformers>=4.40"]
 # Physics simulation backend for examples/mujoco_two_link_demo.py.
 sim = ["mujoco>=3.1"]
+# The convolutional vision experiment in sim/laparoscopic/vision_cnn.py.
+vision = ["torch>=2.1"]
 dev = ["pytest>=7.4", "ruff>=0.4"]
 
 [project.scripts]

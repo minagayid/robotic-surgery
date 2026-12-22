@@ -262,3 +262,35 @@ stands as measured, and nothing about the learning pipeline, whose policy is
 still nearest-neighbour retrieval over mock records. What it adds is a measured
 statement where there was none: the repository can now say what a cheap vision
 policy reaches on this task, and why that is not a controller.
+
+### Then with a convolutional encoder
+
+`sim/laparoscopic/vision_cnn.py` repeats the experiment with a small
+convolutional encoder (16-32-32 channels, 64-unit head) trained with Adam on
+mean squared action error, on the same frames and the same noisy demonstrations.
+Torch is an optional extra (`pip install -e ".[vision]"`); the core package and
+CI still run without it. 60 demonstrations, 60 epochs, about 80 s on one CPU
+core, 16 closed-loop episodes per block:
+
+| Demonstrations | Block 700-715 | Block 800-815 | Mean placement error |
+|---|---|---|---|
+| seed A (episodes 100-159) | 9/16 | 10/16 | 10-23 mm |
+| seed B (episodes 600-659) | 1/16 | 6/16 | 11-12 mm |
+| Linear read-out, same frames, four seeds | 1-3/16 | - | 30-43 mm |
+| State-only policy of `train_bc.py` | 40/40 (seeds 600-639) | - | 2.15 mm |
+
+Three things are worth reading off it. The nonlinearity is worth three to five
+times the linear read-out on identical inputs (9-10 against 1-3 of 16), so the
+linear ceiling was a model limitation as well as a resolution one. The
+demonstration seed still dominates: the same recipe with sixty different
+demonstrations lands at 1 and 6 of 16, so the bottleneck has moved from the
+architecture to the data. And the failures are precision, not blindness: on the
+weak seed the mean placement error is 11-12 mm against a 3 mm success radius,
+so the block reaches the right part of the pad and misses the tolerance.
+
+Two things did not help, both measured: one DAgger round on top of the 60-epoch
+model dropped it from 9/16 to 2/16, and 120 demonstrations trained for only 35
+epochs reached 0/16 at 21-29 mm, which is undertrained rather than overfitted.
+The next honest step is not another architecture but a fixed evaluation protocol
+and several hundred demonstrations, which is minutes of CPU per seed and the
+reason the seed spread above is only two points wide.
