@@ -16,8 +16,9 @@ the other engine scored 0 of 40 here. See docs/MUJOCO_PORT.md.
 Where it differs from the PyBullet environment, and why, is written down in
 docs/MUJOCO_PORT.md: the grip is a compliant weld rather than a contact or a
 kinematic carry (a rigid weld on a 10 g body throws it metres, and force-limited
-jaw pads extrude the block), friction is 1.5 rather than 6.0
-(mu 6.0 on both bodies gives no usable contact at all), and the instrument's
+jaw pads extrude the block), the contact impedance is tight so that a
+friction of 6.0 is stable (the solver's default puts a 10 g block through the
+floor), and the instrument's
 tip is placed by the same analytic remote-centre-of-motion kinematics the
 PyBullet environment commands, with the tip body acting as a marker.
 

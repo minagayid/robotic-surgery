@@ -30,7 +30,7 @@ scripted expert, both engines in the same run:
 | Episodes solved | 20 / 20 | 20 / 20 |
 | Placement error, mean | 2.11 mm | 0.00 mm |
 | Placement error, worst | 2.19 mm | 0.00 mm |
-| Median control steps to place | 179 | 149 |
+| Median control steps to place | 179 | 150 |
 | Remote-centre-of-motion error | 7.8e-15 mm | 7.8e-15 mm |
 
 Reproduce it with one command:
@@ -42,8 +42,8 @@ a compliant weld, and at the speed the expert places the block the block tracks
 the tip to within a few millimetres and settles on it, so the number says where
 the expert put the tip. The grasp is nonetheless real enough to fail: lift at
 2 mm per control step and the block rises 16.25 mm of the 20 mm asked for with a
-worst lag of 3.74 mm; open the jaws and it drops the whole 16.25 mm back; lift at
-10 mm per step and it does not come with the tip at all (it rises -0.33 mm of
+worst lag of 3.75 mm; open the jaws and it drops the whole 16.25 mm back; lift at
+10 mm per step and it does not come with the tip at all (it rises -0.06 mm of
 100 mm) because the constraint is torn off. All three are pinned by
 `tests/surgical/test_mujoco_port.py::test_the_grasp_is_a_constraint_that_can_be_lost`,
 so a teleport creeping back into the port fails the third one. The PyBullet
@@ -87,10 +87,23 @@ thing that survived them. The numbers above replace them.
    its descend phase forever. PyBullet's position control has no such lag. The port
    accumulates 0.35 of the residual per step, clipped to 3 mm, which brings the
    tip-to-target error to 0.000 mm and lets the phase machine complete.
-3. **Friction is 1.5, not 6.0.** PyBullet's `lateralFriction=6.0` copied into MuJoCo
-   produces no usable contact at all: the block passes through the floor. Measured on
-   a minimal scene, mu 6.0 on both bodies gives a block at -1.13 m with zero contacts
-   while mu 1.5 gives a block resting at +0.0047 m with four contacts.
+3. **Friction is 6.0, as in PyBullet - but only once the contact impedance is set.**
+   This page used to say friction could not be 6.0, because a block with
+   `lateralFriction=6.0` copied in sank through the floor. That diagnosis was wrong:
+   the friction was not the problem, the contact impedance was. Re-measured on a
+   minimal scene (10 g block dropped on a plane, 240 steps of 4.2 ms), block height
+   after settling:
+
+   | mu | contact parameters | block z |
+   |---|---|---|
+   | 1.5 | solver defaults | +4.66 mm |
+   | 6.0 | solver defaults | -27.88 mm (through the floor) |
+   | 6.0 | `solref 0.004 1`, `solimp 0.9 0.95 0.001` | -6.76 mm |
+   | 6.0 | `solref 0.002 1`, `solimp 0.99 0.999 0.0001` | -0.04 mm |
+
+   With the tighter impedance a high-friction contact is stable, and the port now uses
+   friction 6.0 on the block, pads and floor, which is what PyBullet has. This is a
+   parameter choice inside MuJoCo's contact model, not a different model of contact.
 4. **The URDF's base cylinder is removed.** The instrument model carries a collision
    cylinder of 12 mm radius and 30 mm half-height at the base, standing from the floor
    to 6 cm at the world origin. It is not an obstacle the PyBullet environment has and
@@ -152,19 +165,19 @@ after it, seeds 600-639, 40 episodes per cell
 
 | Policy | In PyBullet | In the MuJoCo port |
 |---|---|---|
-| Trained in PyBullet (`sim/laparoscopic/artifacts/policy_bc_recovery.npz`) | 40/40, 2.15 mm | 37/40, 5.17 mm |
-| Trained in MuJoCo (`sim/mujoco/artifacts/policy_mujoco.npz`) | 34/40, 11.09 mm | 40/40, 0.32 mm |
+| Trained in PyBullet (`sim/laparoscopic/artifacts/policy_bc_recovery.npz`) | 40/40, 2.15 mm | 36/40, 6.62 mm |
+| Trained in MuJoCo (`sim/mujoco/artifacts/policy_mujoco.npz`) | 30/40, 16.09 mm | 40/40, 0.35 mm |
 
 Both policies are the repository's own recipe: 160 noisy expert demonstrations,
 the 11-number state, a 15-11-64-64-4 NumPy network, 150 epochs. The MuJoCo one
 is the port's trained policy and is committed here.
 
 Read the asymmetry rather than the headline. A PyBullet policy transfers to the
-port almost intact (37 of 40), because the two engines now agree on the state
+port almost intact (36 of 40), because the two engines now agree on the state
 and the port's tip is placed by the same analytic kinematics. The other
-direction is weaker (34 of 40): a policy trained in the port has learned against
-a weld and a friction of 1.5, and PyBullet's grasp and contact friction of 6.0
-are not the same dynamics. That is a property of the two simulators, not a bug
+direction is weaker (30 of 40): a policy trained in the port has learned against
+a weld where PyBullet has a stiff constraint, and that difference survives the
+friction match. That is a property of the two simulators, not a bug
 in either, and it is the reason a number from one engine should not be quoted as
 a number from the other without saying which engine produced it.
 
@@ -180,19 +193,29 @@ same recipe, same evaluation seeds 600-639, only the grasp mechanism changed
 | | 1 | 15/40, 37.49 mm | 3/40, 52.73 mm |
 | | 2 | 14/40, 0.45 mm | 0/40, 22.84 mm |
 | | **total** | **69/120** | **25/120 (20.8 %)** |
-| compliant weld (now) | 0 | 40/40, 0.32 mm | 34/40, 11.09 mm |
+| compliant weld, friction 1.5 | 0 | 40/40, 0.32 mm | 34/40, 11.09 mm |
 | | 1 | 34/40, 2.12 mm | 12/40, 31.36 mm |
 | | 2 | 11/40, 43.63 mm | 6/40, 51.46 mm |
 | | **total** | **85/120** | **52/120 (43.3 %)** |
+| compliant weld, friction 6.0 (now) | 0 | 40/40, 0.35 mm | 30/40, 16.09 mm |
+| | 1 | 39/40, 0.24 mm | 29/40, 11.97 mm |
+| | 2 | 26/40, 18.03 mm | 11/40, 41.01 mm |
+| | **total** | **105/120** | **70/120 (58.3 %)** |
 
 The weld doubles the port-trained policy's success in the other engine at every
-seed (22 to 34, 3 to 12, 0 to 6) and raises its success in its own engine
-(69 to 85 of 120). It does not close the gap: a port-trained policy still fails
-more than half its episodes in PyBullet, and seed 2 is a bad training run in both
-carries (14 and 11 of 40 in its own engine), which is the training-variance
-problem this repository has measured elsewhere and not a property of the grasp.
-What the change buys is that the port is no longer a place where a grasp cannot
-fail, so a policy learned there meets dynamics that exist.
+seed (22 to 34, 3 to 12, 0 to 6). Matching the friction raises the total again
+(52 to 70 of 120), though not at every seed: seed 0 falls from 34 to 30 while
+seeds 1 and 2 rise from 12 to 29 and 6 to 11, which is the same training variance
+that makes seed 2 a bad run in every condition (11 to 26 of 40 in its own
+engine). With 120 episodes per cell a 18-point difference is about two standard
+errors: suggestive, not settled. Nothing here is a significance claim.
+
+Two things to keep straight. First, the port is no longer a place where a grasp
+cannot fail, so a policy learned there meets dynamics that exist. Second, the
+port-trained policy still fails 50 of 120 in PyBullet: the two engines agree on
+the state, on the tip kinematics and now on friction, and they still do not agree
+on the grasp, because one holds the block with a constraint and the other with
+contact. That is a modelling difference and it is not closed here.
 
 Two tests pin this: the port's reset observation must sit at the tool tip
 (129 mm past the insertion joint), and the port's reset observation must match

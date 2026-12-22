@@ -12,8 +12,8 @@ Measured 2026-12-23, seeds 600-639, 40 episodes per cell:
 
 | Policy | In PyBullet | In the MuJoCo port |
 |---|---|---|
-| Trained in PyBullet (`policy_bc_recovery.npz`) | 40/40, 2.15 mm | 37/40, 5.17 mm |
-| Trained in MuJoCo (`policy_mujoco.npz`) | 34/40, 11.09 mm | 40/40, 0.32 mm |
+| Trained in PyBullet (`policy_bc_recovery.npz`) | 40/40, 2.15 mm | 36/40, 6.62 mm |
+| Trained in MuJoCo (`policy_mujoco.npz`) | 30/40, 16.09 mm | 40/40, 0.35 mm |
 
 The training seed moves these numbers as much as the grasp does: see the
 three-seed table in docs/MUJOCO_PORT.md, which is the comparison that isolates
