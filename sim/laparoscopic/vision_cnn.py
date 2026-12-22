@@ -50,8 +50,14 @@ overfitted.
 Nothing here is a controller. The state-only policy remains the result that
 works; this is an experiment with its numbers written down.
 
+Every checkpoint records both seeds - which demonstrations it saw and which
+initialization it started from - because the second one moves the result as much
+as the first. ``--runs N`` trains N models with different training seeds and
+reports the distribution rather than a single sample.
+
 Usage:
     python3 vision_cnn.py --episodes 60 --epochs 60 --eval-episodes 16
+    python3 vision_cnn.py --episodes 60 --epochs 60 --runs 4 --eval-blocks 700,800
 """
 
 from __future__ import annotations
@@ -222,6 +228,9 @@ def main() -> None:
     ap.add_argument("--demo-noise", type=float, default=0.2)
     ap.add_argument("--success-only", action="store_true",
                     help="keep only rollouts the expert completed")
+    ap.add_argument("--runs", type=int, default=1,
+                    help="train this many models with different training seeds and report "
+                         "the distribution; one run is a sample, not a result")
     ap.add_argument("--eval-episodes", type=int, default=16)
     ap.add_argument("--eval-seed0", type=int, default=700)
     ap.add_argument("--eval-blocks", default=None,
@@ -255,27 +264,51 @@ def main() -> None:
             print(f"wrote {args.cache}: {frames.shape}", flush=True)
     if args.collect_only:
         return
-    net = build_net(frames.shape[1], frames.shape[2])
-    state = None
-    if args.resume and args.model_path and os.path.exists(args.model_path):
-        import torch
-        ckpt = torch.load(args.model_path)
-        net.load_state_dict(ckpt["model"])
-        state = ckpt
-        print(f"resumed {args.model_path} at {ckpt['epochs']} epochs", flush=True)
-    state = train_net(net, frames, acts, args.epochs, seed=args.seed, state=state)
-    if args.model_path:
-        import torch
-        torch.save({"model": net.state_dict(), **state}, args.model_path)
-
     blocks = ([int(b) for b in args.eval_blocks.split(",")] if args.eval_blocks
               else [args.eval_seed0])
-    results = {f"block_{b}": evaluate(net, args.eval_episodes, b) for b in blocks}
-    report = {"episodes": args.episodes, "epochs": state["epochs"], "frames": int(len(frames)),
-              "demo_noise": args.demo_noise, "seed": args.seed,
+    runs = []
+    for r in range(args.runs):
+        train_seed = args.seed + r
+        model_path = args.model_path
+        if model_path and args.runs > 1:
+            model_path = model_path.replace(".pt", f"_seed{train_seed}.pt")
+        net = build_net(frames.shape[1], frames.shape[2])
+        state = None
+        if args.resume and model_path and os.path.exists(model_path):
+            import torch
+            ckpt = torch.load(model_path)
+            net.load_state_dict(ckpt["model"])
+            state = ckpt
+            print(f"resumed {model_path} at {ckpt['epochs']} epochs", flush=True)
+        state = train_net(net, frames, acts, args.epochs, seed=train_seed, state=state)
+        if model_path:
+            import torch
+            # the artifact records both seeds: which demonstrations it saw and
+            # which initialization it started from, because the second one moves
+            # the result as much as the first
+            torch.save({"model": net.state_dict(), **state,
+                        "train_seed": train_seed, "demo_seed0": 100 + args.seed,
+                        "episodes": args.episodes, "epochs": state["epochs"]}, model_path)
+        results = {f"block_{b}": evaluate(net, args.eval_episodes, b) for b in blocks}
+        runs.append({"train_seed": train_seed, "results": results})
+        print(json.dumps(runs[-1]), flush=True)
+
+    report = {"episodes": args.episodes, "epochs": args.epochs, "frames": int(len(frames)),
+              "demo_noise": args.demo_noise, "demo_seed0": 100 + args.seed,
+              "success_only": args.success_only,
               "eval_blocks": [[b, b + args.eval_episodes - 1] for b in blocks],
-              "results": results, "seconds": round(time.time() - t0, 1)}
+              "runs": runs, "seconds": round(time.time() - t0, 1)}
     print(json.dumps(report, indent=2))
+    if args.runs > 1:
+        per_block: dict[str, list[int]] = {}
+        for run in runs:
+            for key, value in run["results"].items():
+                per_block.setdefault(key, []).append(value["success"])
+        report["distribution"] = {
+            key: {"successes": v, "min": min(v), "max": max(v),
+                  "mean": round(sum(v) / len(v), 2)} for key, v in per_block.items()}
+        print(json.dumps(report["distribution"], indent=2))
+
     out = args.report or os.path.join("artifacts", "vision_cnn.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=2)

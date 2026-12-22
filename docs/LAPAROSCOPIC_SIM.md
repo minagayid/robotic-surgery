@@ -311,6 +311,11 @@ What the table says, in order of how much it matters:
    model dropped it from 9/16 to 2/16, and 120 demonstrations at 35 epochs
    reached 0/16 at 21-29 mm, undertrained rather than overfitted.
 
+`vision_cnn.py --runs N` trains N models with different training seeds and
+reports the distribution, and every checkpoint it writes records both seeds, the
+demonstration range and the training seed, so a reader can tell which of the
+four above they are looking at without rerunning anything.
+
 The honest next step is not another architecture and not more demonstrations:
 it is a training procedure whose outcome does not swing from 0 to 11 of 16 on
 the initialization seed, which probably means several trained models per
