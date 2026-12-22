@@ -17,6 +17,7 @@ published dataset, a hardware link - rather than a render, a fixture or a mock.
 | HAL and wire protocol | Backend interface, simulated backend, CRC-framed serial protocol, loopback link | Real code; every test runs the simulated backend | One serial link to a real controller |
 | Perception and tracking | Recovers the printed target's pose from an image: homography, tip projection, quality gates with plain-language refusals, radial distortion fit | Real algorithm; input so far is rendered sheets plus one JPEG of a render | One photograph of the printed target, taken on a phone |
 | Distortion correction | Fits a radial coefficient and corrects the pose; refuses a distorted frame until it is corrected | Real algorithm on synthetic barrel distortion | The same photograph |
+| Camera calibration | Zhang's method over a checkerboard: intrinsics, two radial terms and a bundle over every view. Two routes, both needing no printer - the board rendered into the scene for ground truth, or displayed on a phone or tablet screen | Real algorithm, measured on renders: exact corners recover the rendering camera to machine precision, detected centroids reach 0.42% focal length and 0.16 mm tool placement, and four rendered screen frames reach 0.07% focal length | Three photographs of the pattern on a real screen, and a ruler reading of the board's width. See `docs/CAMERA_CALIBRATION.md` |
 | Verification suite | Fault injection, soak, journal replay, hash-chain integrity; three case journals committed under `runtime-data/` | Real, against the simulated patient side | The same suite run against hardware in the loop |
 | Console | Standard-library HTTP dashboard for a live simulated case | Real UI, simulated case | Pointing it at a hardware session |
 | Render and phantom | Deterministic PNG case views and the printable 120 x 90 mm target sheet | Real rendering of a synthetic scene | Nothing - it is a rendering tool, and its job is done |
@@ -28,13 +29,16 @@ published dataset, a hardware link - rather than a render, a fixture or a mock.
 
 ## Next milestone
 
-One photograph of the printed target, because it is the only item on this list
-that turns a synthetic input into a real one with no hardware, no money and
-nobody's signature - every piece of the perception path is already built and
-sitting on a render, waiting for one real frame.
+Three photographs of the checkerboard displayed on a phone or tablet screen, at
+three different tilts, plus one ruler reading of the board's width. This used to
+be one photograph of a printed sheet; the print is gone. A screen is flatter than
+paper, its geometry does not depend on a printer's scaling, and the calibration
+method needs nothing but the pattern and a measurement.
 
-**The number that shows it was reached:** the `photo` command returns a pose
-with the quality gate passing and a tip position within 1.0 mm of the designed
-82.0, 30.0 mm point on a real photograph, and the page carries that number in a
-real-photo column beside the synthetic one. Today the same command on a rendered
-sheet returns 82.06, 29.79 mm, and on a photograph it has never been run.
+**The number that shows it was reached:** `python -m robotic_surgery calibrate
+--route screen` returns a focal length within 1% of the display's plausible value
+and an RMS reprojection error below 0.5 px on real frames, and
+`docs/CAMERA_CALIBRATION.md` carries those numbers in a real-frame column beside
+the rendered ones. Today the same command on rendered frames returns 1049.31 for
+a true 1050 focal length at 0.110 px RMS, and on a photograph it has never been
+run.

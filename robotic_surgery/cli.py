@@ -68,6 +68,21 @@ def main(argv: list[str] | None = None) -> int:
     photo.add_argument("--image", required=True, help="path to the photo (PNG, or JPEG with Pillow installed)")
     photo.add_argument("--json", action="store_true", help="emit compact JSON")
 
+    calibrate = subparsers.add_parser(
+        "calibrate",
+        help="calibrate a camera from a checkerboard: rendered in simulation, or displayed on a screen",
+    )
+    calibrate.add_argument("--route", choices=("sim", "screen"), default="sim")
+    calibrate.add_argument("--image", action="append", default=[], help="frame of the displayed pattern (screen route); repeat per view")
+    calibrate.add_argument("--measured-width-mm", type=float, default=None, help="width of the displayed board, measured with a ruler")
+    calibrate.add_argument("--squares-x", type=int, default=8)
+    calibrate.add_argument("--squares-y", type=int, default=6)
+    calibrate.add_argument("--square-mm", type=float, default=15.0)
+    calibrate.add_argument("--pattern", type=Path, default=None, help="write the pattern to display on a phone or tablet to this PNG")
+    calibrate.add_argument("--ppi", type=float, default=460.0, help="display pixels per inch, only to size the pattern sensibly")
+    calibrate.add_argument("--out", type=Path, default=None, help="write the full report JSON here")
+    calibrate.add_argument("--json", action="store_true")
+
     robustness = subparsers.add_parser("robustness", help="track degraded synthetic images and report the error envelope")
     robustness.add_argument("--out", type=Path, default=None, help="write the full report JSON here")
     robustness.add_argument("--json", action="store_true", help="emit compact JSON")
@@ -158,6 +173,66 @@ def main(argv: list[str] | None = None) -> int:
             print()
             print(json.dumps(payload, indent=2))
         return 0 if pose.valid else 2
+    if args.command == "calibrate":
+        from .surgical.camera_calibration import (
+            Checkerboard,
+            calibrate_from_images,
+            screen_board_from_measurement,
+            screen_pattern,
+            simulated_calibration,
+        )
+        from .surgical.perception import Image as CameraImage
+
+        if args.pattern is not None:
+            pattern_board = Checkerboard(args.squares_x, args.squares_y, args.square_mm)
+            image = screen_pattern(pattern_board, args.ppi)
+            args.pattern.parent.mkdir(parents=True, exist_ok=True)
+            args.pattern.write_bytes(image.to_png())
+            print(f"pattern written to {args.pattern}: {image.width} x {image.height} px, {pattern_board.squares_x} x {pattern_board.squares_y} squares of {pattern_board.square_mm:.1f} mm")
+            print("Display it full screen, measure the width of the whole board with a ruler, and pass that as --measured-width-mm.")
+            if not args.image:
+                return 0
+        if args.route == "sim":
+            report = simulated_calibration()
+        else:
+            if not args.image:
+                print("the screen route needs at least three frames: pass --image for each")
+                return 2
+            if args.measured_width_mm is None:
+                print("the screen route needs the board's measured width: pass --measured-width-mm")
+                return 2
+            board = screen_board_from_measurement(args.squares_x, args.squares_y, args.measured_width_mm)
+            images = [CameraImage.open(path) for path in args.image]
+            result = calibrate_from_images(images, board)
+            report = {
+                "route": "screen",
+                "board": board.to_dict(),
+                "measured_width_mm": args.measured_width_mm,
+                "frames": len(images),
+                **result.to_dict(),
+            }
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        if args.json:
+            print(json.dumps(report, separators=(",", ":")))
+            return 0
+        if args.route == "sim":
+            exact = report["exact_corners"]
+            detected = report.get("detected_centroids")
+            print(f"Rendered board, {report['views']} views. Truth: fx {report['truth']['fx']:.1f}, cx {report['truth']['cx']:.1f}, cy {report['truth']['cy']:.1f}, k1 {report['truth']['k1']:+.3f}")
+            print(f"  exact corners: fx {exact['camera']['fx']:.2f} ({exact['focal_error_percent']:+.4f}%), rms {exact['rms_px']:.2e} px")
+            if detected:
+                print(f"  detected centroids: fx {detected['camera']['fx']:.2f} ({detected['focal_error_percent']:+.4f}%), principal point {detected['principal_point_error_px']:.2f} px off, rms {detected['rms_px']:.3f} px")
+            placement = report.get("tool_placement")
+            if placement:
+                print(f"  tool placement through the recovered camera: mean {placement['mean_mm']:.3f} mm, max {placement['max_mm']:.3f} mm")
+        else:
+            camera = report["camera"]
+            print(f"Calibrated from {report['frames']} frames of a {report['board']['width_mm']:.1f} x {report['board']['height_mm']:.1f} mm board.")
+            print(f"  fx {camera['fx']:.2f}, fy {camera['fy']:.2f}, principal point {camera['cx']:.2f}, {camera['cy']:.2f}, k1 {camera['k1']:+.4f}, k2 {camera['k2']:+.4f}")
+            print(f"  horizontal field of view {camera['horizontal_fov_deg']:.1f} degrees, rms reprojection {report['rms_reprojection_px']:.3f} px")
+        return 0
     if args.command == "robustness":
         from .surgical.degradation import run_robustness, summarize
 

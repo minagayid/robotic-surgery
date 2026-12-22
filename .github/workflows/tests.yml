@@ -31,7 +31,8 @@ jobs:
           python -m robotic_surgery procedures --json > /tmp/procedures.json
           python -m robotic_surgery case --procedure dental_implant --json > /tmp/case.json
           python -m robotic_surgery protocol-demo --json > /tmp/protocol.json
-          python -c "import json; [json.load(open(p)) for p in ['/tmp/demo.json','/tmp/five.json','/tmp/mech.json','/tmp/procedures.json','/tmp/case.json','/tmp/protocol.json']]"
+          python -m robotic_surgery calibrate --route sim --json > /tmp/calibrate.json
+          python -c "import json; [json.load(open(p)) for p in ['/tmp/demo.json','/tmp/five.json','/tmp/mech.json','/tmp/procedures.json','/tmp/case.json','/tmp/protocol.json','/tmp/calibrate.json']]"
           test -s /tmp/bench.txt
           test -s /tmp/sources.txt
       - name: Compile package
