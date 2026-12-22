@@ -5,10 +5,13 @@ project needs next - suturing with two instruments and a handover - is beyond
 what the PyBullet environment supports, and MuJoCo is the free, CPU-only stack
 that can carry it.
 
-It reproduces the interface of ``sim/laparoscopic/env.py`` exactly: the same
-11-number observation, the same 4-number action, 20 Hz control with 240 Hz
-physics, the same block, pads, task and success criterion, so the repository's
-own scripted expert and imitation pipeline run against it unchanged.
+It reproduces the interface of ``sim/laparoscopic/env.py``: the same 11-number
+observation, the same 4-number action, 20 Hz control with 240 Hz physics, the
+same block, pads, task and success criterion, so the repository's own scripted
+expert and imitation pipeline run against it unchanged. The observation was not
+the same quantity until 2026-12-22: the port tracked the insertion joint rather
+than the tool tip, so every number was 129 mm away in z and a policy trained in
+the other engine scored 0 of 40 here. See docs/MUJOCO_PORT.md.
 
 Where it differs from the PyBullet environment, and why, is written down in
 docs/MUJOCO_PORT.md: the grip is a kinematic carry rather than a contact (a
@@ -89,7 +92,12 @@ class MJTransferEnv:
         self.data.qpos[q:q + 3] = [block_xy[0], block_xy[1], BLOCK_REST_Z]
         self.data.qpos[q + 3:q + 7] = [1.0, 0.0, 0.0, 0.0]
         self.data.qvel[self.block_qvel:self.block_qvel + 6] = 0.0
-        self.tip = joints_to_tip(0.0, 0.0, 0.10)
+        # The tracked point is the tool tip, not the shaft root: the tip sits
+        # SHAFT_TO_TIP beyond the insertion joint, and the PyBullet environment
+        # reports the same point. Starting at the insertion joint instead put
+        # every observation 129 mm away in z and no policy trained there ran
+        # here. See docs/MUJOCO_PORT.md.
+        self.tip = joints_to_tip(0.0, 0.0, 0.10 + SHAFT_TO_TIP)
         self.jaw = 1.0
         self.held = False
         self.offset = np.zeros(3)

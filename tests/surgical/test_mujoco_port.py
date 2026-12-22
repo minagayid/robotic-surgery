@@ -31,6 +31,44 @@ class MuJoCoPortTests(unittest.TestCase):
         self.assertEqual(next_obs.shape, (11,))
         self.assertIn("success", info)
 
+    def test_the_tracked_point_is_the_tool_tip_not_the_shaft_root(self) -> None:
+        """The port's tip must sit where PyBullet's does, 129 mm past the shaft root.
+
+        It did not until 2026-12-22: the port tracked the insertion joint, so
+        every observation was 0.129 m away in z and a policy trained in PyBullet
+        scored 0 of 40 here. See docs/MUJOCO_PORT.md.
+        """
+        from env import SHAFT_TO_TIP, TROCAR_HEIGHT
+        from mj_env import MJTransferEnv
+
+        env = MJTransferEnv(seed=1, randomize=False)
+        obs = env.reset()
+        expected_z = TROCAR_HEIGHT - (0.10 + SHAFT_TO_TIP)
+        self.assertAlmostEqual(obs[2], expected_z, places=9)
+        env.close()
+
+    def test_the_observation_matches_pybullet_at_reset(self) -> None:
+        """Same seed, same state: the two engines must report the same numbers.
+
+        Not bit-identical: PyBullet lets the block settle on the pad for twenty
+        physics steps, so it sinks a fraction of a millimetre into it, while the
+        port places the block exactly. A millimetre of tolerance still catches
+        the 129 mm offset this test exists for.
+        """
+        from env import TransferEnv
+        from mj_env import MJTransferEnv
+
+        for seed in (1, 2, 3):
+            pb = TransferEnv(seed=seed, render=False, randomize=True)
+            mj = MJTransferEnv(seed=seed, render=False, randomize=True)
+            obs_pb = pb.reset()
+            obs_mj = mj.reset()
+            for i, (a, b) in enumerate(zip(obs_pb, obs_mj)):
+                self.assertAlmostEqual(float(a), float(b), delta=1e-3,
+                                       msg=f"seed {seed} observation component {i}")
+            pb.close()
+            mj.close()
+
     def test_the_expert_solves_it_and_the_rcm_holds(self) -> None:
         import expert
 

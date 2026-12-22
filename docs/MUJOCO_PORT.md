@@ -21,7 +21,7 @@ matching the interface.
 
 ## What it reproduces
 
-Re-measured 2026-12-21 with the code now in this repository (`sim/mujoco/`),
+Re-measured 2026-12-22 with the code now in this repository (`sim/mujoco/`),
 twenty seeded episodes (seeds 300-319), randomisation on, the repository's own
 scripted expert, both engines in the same run:
 
@@ -30,7 +30,7 @@ scripted expert, both engines in the same run:
 | Episodes solved | 20 / 20 | 20 / 20 |
 | Placement error, mean | 2.11 mm | 0.00 mm |
 | Placement error, worst | 2.19 mm | 0.00 mm |
-| Median control steps to place | 179 | 162 |
+| Median control steps to place | 179 | 149 |
 | Remote-centre-of-motion error | 7.8e-15 mm | 7.8e-15 mm |
 
 Reproduce it with one command:
@@ -44,7 +44,7 @@ not its grasp. The PyBullet number is the one that includes a block being
 dropped onto a pad under contact. A port that wants a comparable number needs a
 contact grasp, which is the same mass-ratio problem described below.
 
-The port is faster to place (162 steps against 179) because the tip is placed by
+The port is faster to place (149 steps against 179) because the tip is placed by
 the same analytic RCM kinematics the PyBullet environment commands, rather than
 by a simulated servo chain that has to settle.
 
@@ -109,3 +109,57 @@ The port is in this repository:
 
 It needs `mujoco` (3.17.0 was used) and the PyBullet environment's own modules,
 which it imports rather than copies, so the two cannot drift apart silently.
+
+## The tracked point was the shaft root, not the tool tip, 2026-12-22
+
+A policy trained in the PyBullet environment scored 0 of 40 in this port. Not
+near misses: the mean placement error was 59.76 mm, which is exactly the pad
+separation, so the block never left its source pad. The scripted expert solves
+the task in both engines, which is why nothing caught it: the expert closes its
+loop on whatever observation it is given, and a learned policy does not.
+
+The cause was one line. The port tracked its tip as
+
+    self.tip = joints_to_tip(0.0, 0.0, 0.10)
+
+which is the *insertion joint*, the shaft root. The tool tip sits SHAFT_TO_TIP
+(129 mm) further along the shaft, and that is the point the PyBullet
+environment's `tip_position()` reports. Every observation the port produced was
+therefore 129 mm away in z from the one a PyBullet-trained policy expects, and
+the relative vectors shifted with it. Same shape, same field order, different
+geometry - the interface was compatible and the numbers were not.
+
+The fix is `joints_to_tip(0.0, 0.0, 0.10 + SHAFT_TO_TIP)`, and the measurement
+after it, seeds 600-639, 40 episodes per cell
+(`python3 sim/mujoco/transfer.py --episodes 40`):
+
+| Policy | In PyBullet | In the MuJoCo port |
+|---|---|---|
+| Trained in PyBullet (`sim/laparoscopic/artifacts/policy_bc_recovery.npz`) | 40/40, 2.15 mm | 37/40, 5.26 mm |
+| Trained in MuJoCo (`sim/mujoco/artifacts/policy_mujoco.npz`) | 22/40, 15.04 mm | 40/40, 0.21 mm |
+
+Both policies are the repository's own recipe: 160 noisy expert demonstrations,
+the 11-number state, a 15-11-64-64-4 NumPy network, 150 epochs. The MuJoCo one
+is the port's first trained policy and is committed here.
+
+Read the asymmetry rather than the headline. A PyBullet policy transfers to the
+port almost intact (37 of 40), because the two engines now agree on the state
+and the port's tip is placed by the same analytic kinematics. The other
+direction is weaker (22 of 40): a policy trained in the port has learned against
+a kinematic carry and a friction of 1.5, and PyBullet's stiff grasp and contact
+friction of 6.0 are not the same dynamics, so it places the block less
+precisely. That is a property of the two simulators, not a bug in either, and it
+is the reason a number from one engine should not be quoted as a number from the
+other without saying which engine produced it.
+
+Two tests pin this: the port's reset observation must sit at the tool tip
+(129 mm past the insertion joint), and the port's reset observation must match
+PyBullet's for the same seed to within a millimetre - not bit-identical, because
+PyBullet lets the block settle on the pad for twenty physics steps and the port
+places it exactly.
+
+With the tip fixed, the port's own comparison still holds: 20 of 20 solved by
+the scripted expert on seeds 300-319, median 149 control steps, RCM error
+7.8e-15 mm. The placement error stays 0.00 mm and still means what the earlier
+section says it means: the grip is a kinematic carry, so it measures the
+expert's targeting, not its grasp.
