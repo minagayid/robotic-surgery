@@ -137,14 +137,40 @@ to move cx. More views, and views at larger tilt, constrain it; four frames at
 11 to 20 degrees does not. This is why the number is written down rather than
 rounded away.
 
-**What this route has not been tested on.** These frames are rendered, not
-photographed. The detector has not yet seen a real display, where the pixel grid
-beats against the camera's sampling grid and produces moiré. Moiré is the
-failure mode a screen adds over paper: a fine grid can pull a centroid or create
-false blobs. The mitigations are built in - squares of 15 mm are hundreds of
-pixels across on any phone, the detector erodes one pixel to break thin bridges,
-and the area gate is tied to the lattice rather than to a fixed size - but a
-mitigation that has not met the failure is an intention, not a result.
+### The display's own pixel grid
+
+A rendered board is flat colour. A screen is thousands of small emitters with
+dark gaps between them, and at 260 mm one display pixel covers about a fifth of
+a camera pixel - which is exactly the arrangement that produces moiré. So the
+same route is run again with the grid in the frame: the scene is sampled three
+times per camera pixel, each sample is darkened if it falls in the gap between
+emitters (a fill factor of 0.86), and the samples are averaged to one sensor
+frame. That is aliasing computed rather than smoothed away.
+
+Three frames at 960 x 720, truth fx 900, k1 -0.18, k2 0.06, display at 272
+pixels per 15 mm square:
+
+| | recovered | error |
+|---|---|---|
+| fx | 903.21 | +0.36% |
+| principal point | 480.48, 360.20 | 0.52 px |
+| RMS reprojection | 0.088 px | |
+| squares found per frame | 19, 24, 22 | of 24 |
+
+With three views the distortion terms are not separately identified (k1 comes
+back at -0.14, k2 at -0.59), which is a property of three views rather than of
+the grid: the focal length and the principal point, which is what the pose needs
+most, stay inside a percent and half a pixel.
+
+**What is still synthetic.** Every frame in this page is rendered, including the
+grid frames. No real display has been photographed, and no real camera has been
+calibrated. What that leaves unmeasured is everything a real sensor adds: rolling
+shutter, automatic exposure and white balance moving between frames, JPEG
+compression, and a hand that is not a tripod. The mitigations are in place -
+squares of 15 mm are hundreds of pixels across on any phone, the detector erodes
+one pixel to break thin bridges, the area gate is tied to the lattice rather than
+to a fixed size - but a mitigation that has not met the real failure is an
+intention, not a result.
 
 ## What still needs hardware
 
@@ -194,7 +220,7 @@ Read on 2026-12-22.
 ```
 python -m robotic_surgery calibrate --route sim            # the first table
 python -m robotic_surgery calibrate --route sim --json     # same, machine readable
-python -m unittest tests.surgical.test_camera_calibration  # 11 tests, about 2 s
+python -m unittest tests.surgical.test_camera_calibration  # 12 tests, about 3 s
 ```
 
-The whole suite still runs: 200 tests, 0 failures, 5 skipped (2026-12-22).
+The whole suite still runs: 201 tests, 0 failures, 5 skipped (2026-12-22).

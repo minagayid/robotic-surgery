@@ -179,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             calibrate_from_images,
             screen_board_from_measurement,
             screen_pattern,
+            screen_photo_calibration,
             simulated_calibration,
         )
         from .surgical.perception import Image as CameraImage
@@ -194,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
         if args.route == "sim":
             report = simulated_calibration()
+            report["display_pixel_grid"] = screen_photo_calibration()
         else:
             if not args.image:
                 print("the screen route needs at least three frames: pass --image for each")
@@ -227,6 +229,9 @@ def main(argv: list[str] | None = None) -> int:
             placement = report.get("tool_placement")
             if placement:
                 print(f"  tool placement through the recovered camera: mean {placement['mean_mm']:.3f} mm, max {placement['max_mm']:.3f} mm")
+            grid = report.get("display_pixel_grid")
+            if grid and "camera" in grid:
+                print(f"  same board with the display's pixel grid in the frame: fx {grid['camera']['fx']:.2f} ({grid['focal_error_percent']:+.4f}%), principal point {grid['principal_point_error_px']:.2f} px off, rms {grid['rms_px']:.3f} px, {grid['detections_per_frame']} of 24 squares found per frame")
         else:
             camera = report["camera"]
             print(f"Calibrated from {report['frames']} frames of a {report['board']['width_mm']:.1f} x {report['board']['height_mm']:.1f} mm board.")

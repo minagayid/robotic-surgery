@@ -17,6 +17,7 @@ from robotic_surgery.surgical.camera_calibration import (
     render_checkerboard,
     screen_board_from_measurement,
     screen_pattern,
+    screen_photo_calibration,
     simulated_calibration,
 )
 
@@ -115,6 +116,18 @@ class ScreenRouteTests(unittest.TestCase):
             frames.append(render_checkerboard(TRUTH, BOARD, pose, blur_px=1, noise=2.0, seed=index))
         with self.assertRaises(ValueError):
             calibrate_from_images(frames, BOARD)
+
+
+class DisplayGridTests(unittest.TestCase):
+    def test_a_display_pixel_grid_does_not_break_detection(self) -> None:
+        # The pattern sits on emitters with dark gaps, sampled by a sensor at a
+        # different rate. That is the arrangement that makes moire, and the
+        # detector has to survive it.
+        report = screen_photo_calibration(views=3, camera=CameraModel(760.0, 760.0, 320.0, 240.0, 640, 480), supersample=2)
+        self.assertGreaterEqual(report["views_used"], 3)
+        self.assertLess(abs(report["focal_error_percent"]), 1.0)
+        self.assertLess(report["rms_px"], 0.5)
+        self.assertGreaterEqual(min(report["detections_per_frame"]), 14)
 
 
 class SimulationReportTests(unittest.TestCase):

@@ -267,6 +267,83 @@ def render_checkerboard(
     return _from_array(frame)
 
 
+def render_screen_photo(
+    camera: CameraModel,
+    board: Checkerboard,
+    pose: Transform,
+    *,
+    pixels_per_square: int = 272,
+    fill_factor: float = 0.86,
+    supersample: int = 3,
+    blur_px: int = 1,
+    noise: float = 3.0,
+    margin_squares: float = 1.0,
+    background: int = 55,
+    seed: int = 5,
+) -> Image:
+    """A frame of the board *on a display*, with the display's pixel grid in it.
+
+    A rendered board is flat colour; a screen is thousands of small emitters with
+    dark gaps between them, and at this distance one display pixel covers a
+    fraction of a camera pixel. That is what makes moire, and moire is the one
+    failure a screen adds over paper. The frame is therefore sampled several
+    times per camera pixel and the grid is applied per sample, then the samples
+    are averaged - the same aliasing a real sensor would produce, rather than an
+    average of an already-smooth image.
+    """
+    step = max(1, int(supersample))
+    width, height = camera.width * step, camera.height * step
+    rotation = np.array(pose.rotation, dtype=float)
+    translation = np.array(pose.translation, dtype=float)
+    us = (np.arange(width, dtype=float) + 0.5) / step - 0.5
+    vs = (np.arange(height, dtype=float) + 0.5) / step - 0.5
+    grid_u, grid_v = np.meshgrid(us, vs)
+    xd = (grid_u - camera.cx) / camera.fx
+    yd = (grid_v - camera.cy) / camera.fy
+    x, y = camera.undistort(xd, yd)
+    directions = np.stack([x, y, np.ones_like(x)], axis=-1)
+    rd = directions @ rotation
+    rt = translation @ rotation
+    with np.errstate(divide="ignore", invalid="ignore"):
+        scale = rt[2] / rd[..., 2]
+    px = scale * rd[..., 0] - rt[0]
+    py = scale * rd[..., 1] - rt[1]
+    margin = margin_squares * board.square_mm
+    on_sheet = (
+        np.isfinite(px)
+        & np.isfinite(py)
+        & (scale > 0)
+        & (px >= -margin)
+        & (px <= board.width_mm + margin)
+        & (py >= -margin)
+        & (py <= board.height_mm + margin)
+    )
+    inside = on_sheet & (px >= 0) & (px <= board.width_mm) & (py >= 0) & (py <= board.height_mm)
+    i = np.floor(np.where(inside, px, -1.0) / board.square_mm).astype(int)
+    j = np.floor(np.where(inside, py, -1.0) / board.square_mm).astype(int)
+    black = inside & (((i + j) % 2) == 0)
+    frame = np.full((height, width), float(background))
+    frame[on_sheet] = 235.0
+    frame[black] = 6.0
+    # The display's own grid: each emitter covers part of its cell, and the gap
+    # between cells is dark. On a real screen this is invisible to the eye and
+    # not invisible to a camera that samples it at a different rate.
+    pitch = board.square_mm / pixels_per_square
+    if pitch > 0:
+        across = np.abs((px / pitch) - np.round(px / pitch))
+        down = np.abs((py / pitch) - np.round(py / pitch))
+        gap = (across > 0.5 * fill_factor) | (down > 0.5 * fill_factor)
+        frame = np.where(on_sheet & gap, frame * 0.35, frame)
+    frame = frame.reshape(camera.height, step, camera.width, step).mean(axis=(1, 3))
+    frame = np.repeat(frame[:, :, None], 3, axis=2)
+    if blur_px:
+        frame = _blur(frame, blur_px)
+    if noise:
+        generator = np.random.default_rng(seed)
+        frame = frame + generator.normal(0.0, noise, frame.shape)
+    return _from_array(frame)
+
+
 # --------------------------------------------------------------- detection
 @dataclass(frozen=True)
 class Detection:
@@ -837,6 +914,56 @@ def simulated_calibration(
         }
         result["tool_placement"] = _placement_report(detected.camera, truth, board, distance_mm)
     return result
+
+
+def screen_photo_calibration(
+    *,
+    camera: CameraModel | None = None,
+    board: Checkerboard | None = None,
+    views: int = 3,
+    distance_mm: float = 260.0,
+    pixels_per_square: int = 272,
+    supersample: int = 3,
+) -> dict[str, object]:
+    """Calibrate from frames that carry the display's pixel grid, and measure it.
+
+    This is the closest thing to the real screen route that can run without a
+    camera: the pattern is on a surface made of small emitters with dark gaps,
+    sampled by a sensor at a different rate, which is the arrangement that
+    produces moire.
+    """
+    truth = camera or CameraModel(900.0, 900.0, 480.0, 360.0, 960, 720, k1=-0.18, k2=0.06)
+    board = board or Checkerboard(8, 6, 15.0)
+    angles = [(-24.0, 6.0), (0.0, -8.0), (18.0, 10.0), (-12.0, -14.0)]
+    views_found = []
+    counts = []
+    for index in range(views):
+        azimuth, elevation = angles[index % len(angles)]
+        pose = board_pose_in_camera(board, azimuth, elevation, distance_mm)
+        frame = render_screen_photo(truth, board, pose, pixels_per_square=pixels_per_square, supersample=supersample, seed=17 + index)
+        detections = detect_black_centres(frame)
+        counts.append(len(detections))
+        if len(detections) < 6:
+            continue
+        cells = np.array([detection.lattice for detection in detections], dtype=float)
+        cells = cells - cells.min(axis=0)
+        object_points = cells * 2.0 * board.square_mm + board.square_mm
+        pixels = np.array([[detection.u, detection.v] for detection in detections], dtype=float)
+        views_found.append((object_points, pixels))
+    if len(views_found) < 3:
+        return {"views_used": len(views_found), "detections_per_frame": counts, "error": "not enough usable frames"}
+    result = calibrate(views_found, (truth.width, truth.height))
+    return {
+        "views_used": len(views_found),
+        "detections_per_frame": counts,
+        "of_24_possible": 24,
+        "camera": result.camera.to_dict(),
+        "focal_error_percent": round(100.0 * (result.camera.fx - truth.fx) / truth.fx, 4),
+        "principal_point_error_px": round(math.hypot(result.camera.cx - truth.cx, result.camera.cy - truth.cy), 4),
+        "rms_px": round(result.rms_px, 4),
+        "display_pixels_per_square": pixels_per_square,
+        "note": "rendered with the display's emitter grid and gaps, supersampled and averaged to a sensor frame",
+    }
 
 
 def _placement_report(recovered: CameraModel, truth: CameraModel, board: Checkerboard, distance_mm: float) -> dict[str, object]:
