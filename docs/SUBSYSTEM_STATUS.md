@@ -24,7 +24,7 @@ published dataset, a hardware link - rather than a render, a fixture or a mock.
 | In-repo learning pipeline (`robotic_surgery.learning_pipeline`) | Mock sources, nearest-neighbour policy, template planner, no optimisation | Stub | Wiring the real training scripts' checkpoints into the pipeline interface |
 | Training scripts (`training/`) | U-Net segmentation on CholecSeg8k, Kvasir and dental radiographs; phase model on Cholec80 | Real training code on real data, run on a free Kaggle GPU, outside this repository's runtime | A run on a corpus that contains suturing, with the fold and video count written down |
 | Offline int8 inference | NumPy forward pass, no framework, a guard that fails if the model opens a socket | Real code; the weights live in a private Hugging Face repository | Publishing the weights openly with their hash |
-| Laparoscopic simulator | PyBullet block transfer with an expert and a learned policy; the retrained policy scores 15/20 held out | Real physics on CPU; a simulation, not tissue | Deformable tissue and two instruments (LapGym or MuJoCo), which needs GPU or a large source build |
+| Laparoscopic simulator | PyBullet block transfer with an expert and a learned policy; the default training run now regenerates its own artifact and scores 40/40 on a held-out block and 40/40 on a fresh one, in 27 s on CPU | Real physics on CPU; a simulation, not tissue | Deformable tissue and two instruments (LapGym or MuJoCo), which needs GPU or a large source build |
 | Dexterity benchmark | Tactile record schema and deterministic trial metrics | Reference implementation, no sensor data | Real tactile sensor records |
 
 ## Next milestone

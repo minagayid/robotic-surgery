@@ -144,3 +144,78 @@ on a 20-episode sample, which flatters the winner; widening the validation block
 is the next thing to do, not adding more configurations. And the retrained
 checkpoint's placement error is three times the shipped one's, so it succeeds
 more slowly and less precisely even when it succeeds.
+
+## What made it reproducible, 2026-12-22
+
+The section above ends with a pipeline that could not regenerate its own
+artifact. This one records what changed, measured on the same machine and the
+same PyBullet wheel.
+
+Two things were wrong, and each was isolated by running the other one alone.
+
+**1. The demonstrations had no recovery data.** The expert drives one clean
+trajectory. A policy cloned from it has never seen a state a few millimetres
+past a phase boundary, and this task has several: lift until the block is 45 mm
+clear, lower until it rests on the pad, close the jaws when the block is between
+them. A behaviour-cloned policy overshoots one of those once and never comes
+back. A trace of the first failure shows it exactly: the jaws close, the block
+is grasped, the policy keeps commanding "lift", the tip runs into its insertion
+limit, and the next 200 steps are spent stuck against it with the block 100 mm
+from the target. The fix is to give the expert's rollouts action noise: execute
+a noisy action, but label the state that was actually reached with the expert's
+action. That is recovery data, and it is what a person watching an expert would
+imitate too.
+
+**2. The input contained the previous action.** The 15-number input was the
+11-number state plus the last command, on the theory that the command carries
+the expert's phase. At run time that slot holds the policy's own smooth output,
+not the expert's saturated one, so the cue is not there. It is worth being
+precise about the size of this effect, because it is larger than expected: with
+recovery data present, the legacy input still scores 0/40.
+
+Ablation, all on closed-loop episodes the training run never saw:
+
+| Input | Demonstrations | Closed-loop success |
+|---|---|---|
+| state + previous action | 40 clean | 0/20 |
+| state only | 40 clean | 0/20 |
+| state only | 40, 0.2 action noise | 14/20 |
+| state + previous action | 160, 0.2 action noise | 0/40 |
+| state only | 80, 0.2 action noise | 38/40, 39/40, 28/40 (three training seeds) |
+| state only | 160, 0.2 action noise | 38/40, 40/40, 40/40 (three training seeds) |
+
+The last two rows are the reason the default is 160 demonstrations and not 80:
+80 works twice out of three and collapses to 28/40 once, and 160 has not been
+seen to collapse. Training is 27 seconds on one CPU core either way, so the
+larger set costs nothing.
+
+The shipped defaults now produce `artifacts/policy_bc_recovery.npz`:
+
+| Block | Success | Median steps | Mean placement error |
+|---|---|---|---|
+| seeds 400-439, the run's own reporting block | 40/40 | 207 | 2.23 mm |
+| seeds 600-639, held out | 40/40 | 207 | 2.15 mm |
+| seeds 800-839, fresh | 40/40 | 206 | 2.19 mm |
+| seeds 600-639, 0.5 mm observation noise | 38/40 | 203 | 1.99 mm |
+| seeds 600-639, 1.0 mm observation noise | 29/40 | 200 | 2.24 mm |
+
+For comparison on the same held-out block, the 2026-12-16 artifact scores 35/40
+at 2.29 mm and the scripted expert 40/40 at 2.09 mm. The learned policy is
+therefore level with the expert on success and 0.06 mm behind it on placement
+precision, while taking about 30 more control steps (1.5 s of simulated
+operating) to finish. Under 1.0 mm observation noise it holds 29/40 where the
+older artifact held 9/20.
+
+Read the limits with the numbers. Forty episodes puts the interval around 40/40
+at roughly 91 to 100 per cent, so this is "it no longer fails on these blocks",
+not "it cannot fail". The demonstrations themselves are not clean: with 0.2
+action noise, only 95 of 160 noisy expert rollouts end in success, so the
+training set deliberately contains recoveries and some failures. The 3 mm
+success radius is a task definition, not a clinical tolerance. Nothing here is
+evidence about tissue, two-instrument handover, or a real instrument.
+
+`train_bc.py --dagger N` still runs the DAgger loop of the previous section, and
+`stability_grid.py` still reproduces the nine-configuration grid, both unchanged
+in behaviour. Neither is needed for the default recipe: DAgger defaults to 0
+rounds now because the noise-based demonstrations already cover the states the
+policy visits.

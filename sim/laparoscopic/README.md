@@ -37,44 +37,58 @@ trajectory.
 
 ## Measured results
 
-Re-measured 2026-12-21 on 20 fresh randomised episodes (seeds 600-619) that no
-checkpoint was selected on. Full numbers land in `artifacts/train_report.json`.
+Two checkpoints ship, and the gap between them is the useful part.
 
-| Policy | Success | Median steps | Mean placement error |
-|---|---|---|---|
-| Scripted expert | 20/20 | 178 | 2.08 mm |
-| Learned, shipped weights `artifacts/policy_bc.npz` | 16/20 | 174 | 2.31 mm |
-| Same weights, 0.5 mm observation noise | 14/20 | - | 2.34 mm |
-| Same weights, 1.0 mm observation noise | 9/20 | - | 7.79 mm |
+`artifacts/policy_bc_recovery.npz` is what `python3 train_bc.py` produces with its
+current defaults: 160 expert demonstrations collected with 0.2 action noise, the
+11-number state as input, 150 epochs, 27 seconds on one CPU core. Every number
+below comes from a block the run itself never looked at.
 
-A retrained checkpoint, chosen on a validation block and scored once on held-out
-episodes it never saw, reaches 15/20 (7.08 mm) and 32/40 (80 per cent, 6.78 mm)
-when the block is widened. The grid and its selection rule
-are in `stability_grid.py` and the table is in
-[docs/LAPAROSCOPIC_SIM.md](../../docs/LAPAROSCOPIC_SIM.md#what-fixed-it-choose-on-validation-report-on-held-out).
+| Block | Policy | Success | Median steps | Mean placement error |
+|---|---|---|---|---|
+| seeds 400-439, the run's reporting block | `policy_bc_recovery.npz` | 40/40 | 207 | 2.23 mm |
+| seeds 600-639, held out | `policy_bc_recovery.npz` | 40/40 | 207 | 2.15 mm |
+| seeds 800-839, fresh | `policy_bc_recovery.npz` | 40/40 | 206 | 2.19 mm |
+| seeds 600-639, 0.5 mm observation noise | `policy_bc_recovery.npz` | 38/40 | 203 | 1.99 mm |
+| seeds 600-639, 1.0 mm observation noise | `policy_bc_recovery.npz` | 29/40 | 200 | 2.24 mm |
+| seeds 600-639 | `policy_bc.npz`, the 2026-12-16 artifact | 35/40 | 173 | 2.29 mm |
+| seeds 600-639 | scripted expert | 40/40 | 178 | 2.09 mm |
 
-**Read the learned row as a property of the shipped weights, not as a
-reproducible training result.** The 17/20 published earlier was measured on the
-same 20 episodes the checkpoint was selected on, and it cannot be regenerated:
-re-running `train_bc.py` with its own defaults on a current machine reaches 8 of
-20 on the fresh episodes and 9 of 20 on the selection ones, and 60 epochs, 48
-demonstrations, a learning rate of 1e-3, noise-augmented training or an
-observation filter each collapse the policy to 0-2 of 20. The full table and
-the flags that reproduce every row are in
-[docs/LAPAROSCOPIC_SIM.md](../../docs/LAPAROSCOPIC_SIM.md#reproducibility-check-2026-12-21).
-To reproduce the numbers above, evaluate the committed weights:
-`python3 evaluate.py --episodes 20 --seed0 600`.
+The same recipe re-run with three different training seeds reaches 38/40, 40/40
+and 40/40 on the validation block, so the result is a property of the pipeline
+rather than of one lucky initialization. `python3 evaluate.py --episodes 40
+--seed0 600` reproduces any row above, and `--weights artifacts/policy_bc.npz`
+reproduces the older one.
 
-The expert row is the stored run of 2026-12-16 and was not re-measured on
-2026-12-21.
+Two things changed to get there, both measured rather than argued:
 
-Control steps are 50 ms of simulated time, so a run is about nine seconds of
-operating. The RCM error, the distance from the trocar to the shaft axis, stays
-at about 1e-14 mm across every episode: the instrument never sweeps sideways
-through the trocar point.
+1. **The demonstrations carry recovery data.** The expert alone drives one clean
+   trajectory, and a policy cloned from it has never seen the states just past a
+   phase boundary, so the first small overshoot (lifting a few millimetres too
+   far, closing the jaws one step early) is unrecoverable. Adding 0.2 Gaussian
+   noise to the action the expert executes, while keeping the label as the
+   expert's action at the state that was actually visited, turns that into
+   recovery data. On 40 demonstrations this alone moves closed-loop success from
+   0/20 to 14/20.
+2. **The input no longer contains the previous action.** The old 15-number input
+   was the state plus the last command, on the theory that the command carried
+   the expert's phase. At run time that slot holds the policy's own smooth
+   output instead of the expert's saturated one, so the cue the network learned
+   to read is simply not there. With recovery data and the legacy input the
+   policy still scores 0/40; with the same data and the state alone it scores
+   40/40.
 
-Videos: `artifacts/transfer_expert.mp4` and `artifacts/transfer_learned.mp4`.
-Frame sheets: `artifacts/frames_expert.png`, `artifacts/frames_learned.png`.
+The history is worth keeping in view. The 2026-12-16 artifact was the only thing
+that worked: re-running the training script of that day reached 8-9/20, and
+small changes to epochs, learning rate or demonstration count collapsed it to
+0-2/20. That is why the earlier pages quoted 16/20 as "a property of the shipped
+weights, not a reproducible training result". The default pipeline no longer has
+that caveat. The old artifact, the nine-configuration grid in
+`stability_grid.py` and the 2026-12-21 analysis in
+[docs/LAPAROSCOPIC_SIM.md](../../docs/LAPAROSCOPIC_SIM.md#reproducibility-check-2026-12-21)
+are left as they were, and
+[the section that follows it](../../docs/LAPAROSCOPIC_SIM.md#what-made-it-reproducible-2026-12-22)
+records what fixed it.
 
 ## What is real and what is simplified
 

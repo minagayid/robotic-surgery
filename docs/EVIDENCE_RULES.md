@@ -10,6 +10,13 @@ same way: the work happened somewhere the repository cannot reach.
 | MultiBypass140 carries suturing as a labelled step | It carries defect-closing and staple-line reinforcement, 38 per cent of labelled frames, and no step named suturing | The claim crossed into the page; the label files that would have shown it had not been read |
 | The MuJoCo port reproduces the task at 0.96 mm | The port's code was never committed; it lived in a sandbox that no longer exists | The prose crossed into the repository; the code did not |
 
+Status, 2026-12-22: the first row is closed. `sim/laparoscopic/train_bc.py`
+now regenerates its own checkpoint from 160 noisy demonstrations in 27 seconds,
+and the regenerated policy scores 40/40 on the held-out block and 40/40 on a
+fresh one; the procedure and the numbers are in
+[docs/LAPAROSCOPIC_SIM.md](LAPAROSCOPIC_SIM.md#what-made-it-reproducible-2026-12-22).
+The row stays as written because the lesson is what it records, not the number.
+
 ## The rules that follow
 
 1. **A number is only as good as the command that regenerates it.** If the
