@@ -70,10 +70,30 @@ def mat_identity() -> Mat3:
 
 
 def mat_mul(a: Mat3, b: Mat3) -> Mat3:
-    return tuple(
-        tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3))  # type: ignore[misc]
-        for i in range(3)
-    )  # type: ignore[return-value]
+    """3x3 product, written out.
+
+    The generator version this replaces was the hot spot of a whole case run:
+    forward kinematics composes roughly 830,000 of these per case, and each one
+    used to build nine generators and call sum() nine times. Unrolled, it is the
+    same arithmetic in the same order - so the results are bit-identical - with no
+    generator or builtin-call overhead. See docs/system/PERFORMANCE.md.
+    """
+    a0, a1, a2 = a
+    b0, b1, b2 = b
+    b00, b01, b02 = b0
+    b10, b11, b12 = b1
+    b20, b21, b22 = b2
+    return (
+        (a0[0] * b00 + a0[1] * b10 + a0[2] * b20,
+         a0[0] * b01 + a0[1] * b11 + a0[2] * b21,
+         a0[0] * b02 + a0[1] * b12 + a0[2] * b22),
+        (a1[0] * b00 + a1[1] * b10 + a1[2] * b20,
+         a1[0] * b01 + a1[1] * b11 + a1[2] * b21,
+         a1[0] * b02 + a1[1] * b12 + a1[2] * b22),
+        (a2[0] * b00 + a2[1] * b10 + a2[2] * b20,
+         a2[0] * b01 + a2[1] * b11 + a2[2] * b21,
+         a2[0] * b02 + a2[1] * b12 + a2[2] * b22),
+    )
 
 
 def mat_vec(a: Mat3, v: Vec3) -> Vec3:
