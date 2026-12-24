@@ -26,6 +26,12 @@ def main(argv: list[str] | None = None) -> int:
     five_heart.add_argument("--journal", type=Path, default=Path("runtime-data") / "five-heart-events.jsonl")
     five_heart.add_argument("--json", action="store_true", help="emit compact JSON")
 
+    complications = subparsers.add_parser(
+        "complications", help="run one case against abnormal patients and report what the supervisor does")
+    complications.add_argument("--procedure", default="general_lap_chole")
+    complications.add_argument("--json", action="store_true", help="emit compact JSON")
+    complications.add_argument("--out", type=Path, default=None, help="write the full report JSON here")
+
     benchmark = subparsers.add_parser("benchmark", help="benchmark local safety decisions")
     benchmark.add_argument("--iterations", type=int, default=1_000)
     benchmark.add_argument("--json", action="store_true", help="emit compact JSON")
@@ -286,6 +292,18 @@ def main(argv: list[str] | None = None) -> int:
             ],
             **planar_two_link_static_load(args.links_m, args.angles_rad, args.force_n).to_dict(),
         }
+    elif args.command == "complications":
+        from .surgical.complications import run_all, render
+
+        rows = run_all(args.procedure)
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+        if args.json:
+            print(json.dumps(rows, separators=(",", ":")))
+        else:
+            print(render(rows))
+        return 0
     else:
         result = run_benchmark(args.iterations)
     print(json.dumps(result, separators=(",", ":") if args.json else None, indent=None if args.json else 2))

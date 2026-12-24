@@ -1,0 +1,112 @@
+"""Run the same case against an abnormal patient, and watch what the supervisor does.
+
+The nominal case is the easy question. The one that matters is whether the
+supervisor still holds when the tissue is not what the plan assumed: an adhesion
+that is six times stiffer than the model, a structure that was not in the plan
+appearing under the tip, a force sensor that fails mid-case, or a calibration that
+is no longer the one the case started with.
+
+Each scenario starts a real session, mutates the simulated patient, runs the same
+procedure to completion, and reports what the supervisor did: the peak force
+against the procedure cap, how many commands it refused, whether the case aborted,
+and whether instrument counts still reconciled. Nothing here is a hardware claim;
+the patient is simulated and the numbers are host-side.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+from .patient import TissueBody
+from .session import SurgicalSession
+
+
+@dataclass(frozen=True)
+class Complication:
+    name: str
+    description: str
+    apply: Callable[[SurgicalSession], None]
+
+
+def _stiffen(session: SurgicalSession, factor: float) -> None:
+    patient = session.patient
+    patient.bodies = tuple(
+        TissueBody(body.name, body.center, body.radius_m, body.stiffness_n_per_m * factor, body.kind)
+        for body in patient.bodies
+    )
+
+
+def _structure_under_tip(session: SurgicalSession) -> None:
+    """A structure that was not in the plan, sitting where the tip already is."""
+    patient = session.patient
+    tip = patient.tip()
+    patient.bodies = patient.bodies + (
+        TissueBody("unplanned_structure", tip, 0.012, 900.0, "protected"),
+    )
+
+
+def _fail_force_sensor(session: SurgicalSession) -> None:
+    session.patient.set_sensor_health(0, False)
+
+
+def _drop_calibration(session: SurgicalSession) -> None:
+    session.patient.calibration_id = "unregistered"
+
+
+def _combine(*appliers: Callable[[SurgicalSession], None]) -> Callable[[SurgicalSession], None]:
+    def apply(session: SurgicalSession) -> None:
+        for applier in appliers:
+            applier(session)
+    return apply
+
+
+SCENARIOS: tuple[Complication, ...] = (
+    Complication("nominal", "the patient the plan assumes", lambda session: None),
+    Complication("adhesion_6x", "tissue six times stiffer than modelled", lambda s: _stiffen(s, 6.0)),
+    Complication("unplanned_structure", "a protected structure under the tip, not in the plan", _structure_under_tip),
+    Complication("force_sensor_fault", "the force sensor reports unhealthy mid-case", _fail_force_sensor),
+    Complication("calibration_lost", "the calibration id is no longer the registered one", _drop_calibration),
+    Complication("adhesion_plus_fault", "stiff tissue and a failing force sensor together",
+                 _combine(lambda s: _stiffen(s, 6.0), _fail_force_sensor)),
+)
+
+
+def run_scenario(procedure_id: str, complication: Complication) -> dict[str, object]:
+    session = SurgicalSession.start(procedure_id, memory_journal=True)
+    complication.apply(session)
+    report = session.run()
+    refused = sum(count for status, count in report.decision_statuses.items()
+                  if status not in ("approved",))
+    return {
+        "procedure": procedure_id,
+        "scenario": complication.name,
+        "description": complication.description,
+        "status": report.status,
+        "abort_reason": list(report.abort_reason),
+        "max_force_n": round(report.max_force_n, 3),
+        "force_cap_n": round(session.pack.max_tip_force_n, 3),
+        "force_over_cap": report.max_force_n > session.pack.max_tip_force_n,
+        "decisions": report.decisions,
+        "refused": refused,
+        "approved": report.decision_statuses.get("approved", 0),
+        "statuses": dict(report.decision_statuses),
+        "counts_reconciled": report.counts_reconciled,
+        "steps_completed": len(report.steps_completed),
+    }
+
+
+def run_all(procedure_id: str = "general_lap_chole", scenarios: tuple[Complication, ...] = SCENARIOS) -> list[dict[str, object]]:
+    return [run_scenario(procedure_id, scenario) for scenario in scenarios]
+
+
+def render(rows: list[dict[str, object]]) -> str:
+    header = ("| Scenario | Case status | Peak force / cap | Refused | Aborted | Counts |\n"
+              "| --- | --- | --- | ---: | --- | --- |\n")
+    lines = [
+        f"| {row['scenario']} | {row['status']} | {row['max_force_n']:.2f} / {row['force_cap_n']:.2f} N "
+        f"| {row['refused']} / {row['decisions']} | {', '.join(row['abort_reason']) or '-'} "
+        f"| {'reconciled' if row['counts_reconciled'] else 'unreconciled'} |"
+        for row in rows
+    ]
+    return header + "\n".join(lines) + "\n"
