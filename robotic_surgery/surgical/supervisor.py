@@ -246,6 +246,9 @@ class SurgicalSupervisor:
         self._last_heartbeat_ns: int | None = None
         self._heartbeat_seq = 0
         self._heartbeat_regression = False
+        # The last (tip position, measured force) pair, used to estimate how fast
+        # force is building against the tissue and project it at the target.
+        self._last_load: tuple[tuple[float, float, float], float] | None = None
 
     # ---------------------------------------------------------------- state
     @property
@@ -359,6 +362,23 @@ class SurgicalSupervisor:
         force_ceiling = min(self.limits.max_tip_force_n, command.force_limit_n * FORCE_MARGIN)
         if state.force_n > force_ceiling:
             reasons.append("measured_force_above_limit")
+        # Predictive force guard. A measured-force check can only ever fire after the
+        # limit has already been passed: with stiff tissue the case reaches 12.05 N
+        # against a 12.00 N cap before it stops. So estimate the local stiffness from
+        # the last step (rise in force over distance moved while loading), project the
+        # force at the commanded tip, and refuse the step before it gets there.
+        tip_now = self.model.tip_position(state.joints)
+        if self._last_load is not None and state.force_n > 0.0:
+            last_tip, last_force = self._last_load
+            moved = distance(tip_now, last_tip)
+            rise = state.force_n - last_force
+            if moved > 1e-6 and rise > 0.0:
+                stiffness_n_per_m = rise / moved
+                remaining = distance(self.model.tip_position(command.target_joints), tip_now)
+                projected = state.force_n + stiffness_n_per_m * remaining
+                if projected > self.limits.max_tip_force_n:
+                    reasons.append("projected_force_above_limit")
+        self._last_load = (tip_now, state.force_n)
         if state.force_n > self.limits.max_tip_force_n:
             reasons.append("measured_force_above_procedure_limit")
 

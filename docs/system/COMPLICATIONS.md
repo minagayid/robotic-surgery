@@ -10,7 +10,7 @@ numbers are host-side, and nothing here is a hardware or clinical claim.
 | Scenario | Case status | Peak force / cap | Refused | Aborted on | Counts |
 | --- | --- | --- | ---: | --- | --- |
 | nominal | completed | 2.84 / 12.00 N | 0 / 4687 | - | reconciled |
-| adhesion_6x | aborted | 12.05 / 12.00 N | 2 / 1884 | measured_force_above_limit, measured_force_above_procedure_limit | unreconciled |
+| adhesion_6x | aborted | 11.96 / 12.00 N | 2 / 1883 | projected_force_above_limit | unreconciled |
 | unplanned_structure | aborted | 11.49 / 12.00 N | 2 / 2 | measured_force_above_limit | unreconciled |
 | force_sensor_fault | aborted | 0.69 / 12.00 N | 2 / 2 | sensor_unhealthy | unreconciled |
 | calibration_lost | aborted | 0.69 / 12.00 N | 2 / 2 | calibration_not_registered | unreconciled |
@@ -22,12 +22,15 @@ What the table says, including the uncomfortable part:
   tissue is nominal, and the reason is recorded.
 - Sensor health and calibration are checked before movement, so those two stop at
   0.69 N - the case never gets going, which is the right order.
-- **The force limit is a post-hoc check, not a predictive one.** With tissue six
-  times stiffer than modelled the case reaches 12.05 N against a 12.00 N cap
-  before it aborts: 0.046 N over, one step too late. The supervisor is correct
-  (it stops, and it says why) but it is not early. A force-rate guard - refuse a
-  step whose measured force is rising faster than a threshold - is the change that
-  would make this predictive rather than reactive, and it is not in this build.
+- **The force limit used to be post-hoc. It is predictive now.** With tissue six
+  times stiffer than modelled the case used to reach 12.05 N against a 12.00 N cap
+  before aborting: 0.046 N over, one step too late. The supervisor now estimates
+  the local stiffness from the last step (rise in force over distance moved while
+  loading), projects the force at the commanded tip, and refuses the step when the
+  projection crosses the cap. The same scenario now stops at 11.96 N - under the
+  cap - and the abort reason is `projected_force_above_limit` rather than
+  `measured_force_above_limit`. The nominal case is unchanged: 2.84 N, completed,
+  0 refusals, so the guard is not firing on ordinary tissue.
 - Counts do not reconcile in any aborted case. That is expected: the case stops
   mid-procedure with instruments still inside, and the report says so rather than
   claiming a clean finish.
