@@ -72,6 +72,39 @@ A 20 mm patch of real liver surface is 1,556 triangles, which is more than a
 resampling of the patch onto the flex grid rather than using the triangles
 directly.
 
+## Resampling the patch onto a flex grid
+
+A MuJoCo flex body, and most deformable models, want a structured lattice: rows
+and columns with every vertex on a lattice site, so the solver can find a
+vertex's neighbours without a topology lookup. A patch cut out of a mask is an
+irregular triangle soup, which is right for a keep-out surface and wrong for a
+thing to sew. `resample_to_grid` lays a lattice in the patch's principal plane,
+shrinks it to the largest square that still lands on the surface everywhere, and
+casts each lattice point onto the surface along the plane normal. The curvature
+survives as a height field; the boundary does not, because it is now a rectangle.
+
+Measured on the real liver, patch radius 20 mm (917 vertices, 1,732 triangles,
+1,266 mm2):
+
+| grid | vertices | triangles | spacing | area | RMS error | max error |
+|---|---|---|---|---|---|---|
+| 11x11 | 121 | 200 | 2.504 mm | 654.8 mm2 | 0.243 mm | 0.675 mm |
+| 21x21 | 441 | 800 | 1.252 mm | 668.5 mm2 | 0.152 mm | 0.480 mm |
+| 31x31 | 961 | 1,800 | 0.835 mm | 676.4 mm2 | 0.107 mm | 0.354 mm |
+
+Two things to read from that table. The residual falls with spacing and is well
+under a millimetre at every size, so the lattice follows the liver rather than
+flattening it. The area does not grow with the grid: 668 mm2 of the patch's
+1,266 mm2, because an inscribed square in a disc keeps about half of it. The
+suturing task therefore sees a 26 mm square of liver, not a 40 mm disc, and the
+patch radius has to be chosen with that in mind rather than assuming the lattice
+covers the circle.
+
+Resampling is a build-time step, not a per-command one: 0.4 s, 1.4 s and 3.1 s
+for the three grids above, because the ray casting is a Python loop over lattice
+points. That is fine for producing an asset and would not be for the control
+loop, which is why the cost table above is about fixture evaluation and not this.
+
 ## Caveats that belong with these numbers
 
 * The CT is a clinical-routine abdominal scan: the patient's arms are in the

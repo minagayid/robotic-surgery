@@ -13,6 +13,7 @@ from robotic_surgery.surgical.anatomy import (
     OrganMask,
     decimate,
     measure_fixture_cost,
+    resample_to_grid,
     surface_from_mask,
     synthetic_organ_mask,
 )
@@ -145,6 +146,19 @@ class RealMaskTests(unittest.TestCase):
         if not os.path.exists(f"{self.ROOT}/liver.nii.gz"):
             self.skipTest("real masks are not present at /workspace/organs")
 
+    def test_the_liver_patch_resamples_onto_a_grid(self) -> None:
+        from robotic_surgery.surgical.anatomy import load_mask, surface_patch
+
+        mesh = surface_from_mask(load_mask(f"{self.ROOT}/liver.nii.gz"))
+        patch = surface_patch(mesh, np.array([0.0, 0.0, 0.0]), 0.020)
+        grid = resample_to_grid(patch, rows=21, cols=21)
+        self.assertEqual(grid.misses, 0)
+        self.assertEqual(len(grid.mesh.vertices), 441)
+        # Sub-millimetre over a 20 mm patch of a real liver surface; the doc
+        # carries the measured figure this bound sits above.
+        self.assertLess(grid.rms_mm, 0.5)
+        self.assertLess(grid.max_mm, 1.5)
+
     def test_the_liver_surface_and_its_cost_match_the_published_numbers(self) -> None:
         from robotic_surgery.surgical.anatomy import KeepOutOrgan, load_mask, measure_fixture_cost
 
@@ -156,3 +170,56 @@ class RealMaskTests(unittest.TestCase):
         self.assertLessEqual(fixture.mesh.triangle_count, 800)
         cost = measure_fixture_cost(fixture, np.random.default_rng(0).uniform(-0.1, 0.1, (100, 3)), repeats=1)
         self.assertLess(cost["per_command_us"], 1000.0)
+
+
+class FlexGridTests(unittest.TestCase):
+    """The patch has to become something a deformable solver can hold."""
+
+    @staticmethod
+    def _dome(radius_m: float = 0.020, segments: int = 24) -> Mesh:
+        # A cap of a sphere: curved in both directions, so a flat resampling
+        # would show up immediately as a residual.
+        vertices = [np.array([0.0, 0.0, radius_m])]
+        faces = []
+        for ring in range(1, segments + 1):
+            polar = 0.5 * math.pi * ring / segments
+            for step in range(segments):
+                azimuth = 2.0 * math.pi * step / segments
+                vertices.append(radius_m * np.array([
+                    math.sin(polar) * math.cos(azimuth),
+                    math.sin(polar) * math.sin(azimuth),
+                    math.cos(polar),
+                ]))
+        for step in range(segments):
+            faces.append([0, 1 + step, 1 + (step + 1) % segments])
+        for ring in range(1, segments):
+            base = 1 + (ring - 1) * segments
+            nxt = 1 + ring * segments
+            for step in range(segments):
+                a = base + step
+                b = base + (step + 1) % segments
+                c = nxt + step
+                d = nxt + (step + 1) % segments
+                faces.append([a, b, c])
+                faces.append([b, d, c])
+        return Mesh(np.array(vertices), np.array(faces, dtype=np.int64))
+
+    def test_the_grid_is_a_regular_lattice(self) -> None:
+        grid = resample_to_grid(self._dome(), rows=9, cols=9)
+        self.assertEqual(len(grid.mesh.vertices), 81)
+        self.assertEqual(grid.mesh.triangle_count, 2 * 8 * 8)
+        self.assertEqual(grid.misses, 0)
+        local = grid.mesh.vertices - grid.origin_m
+        spacing_u = np.diff(np.unique(np.round(local @ grid.axis_u, 9)))
+        self.assertGreater(len(spacing_u), 5)
+        self.assertLess(float(np.max(np.abs(spacing_u - spacing_u[0]))), 1e-6)
+
+    def test_resampling_follows_the_curvature_it_was_given(self) -> None:
+        grid = resample_to_grid(self._dome(), rows=21, cols=21)
+        # A flat grid would miss the dome by millimetres over a 20 mm patch.
+        self.assertLess(grid.rms_mm, 0.2)
+        self.assertLess(grid.max_mm, 1.0)
+
+    def test_a_grid_needs_two_rows(self) -> None:
+        with self.assertRaises(ValueError):
+            resample_to_grid(self._dome(), rows=1, cols=5)

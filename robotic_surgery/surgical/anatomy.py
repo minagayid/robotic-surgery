@@ -343,3 +343,180 @@ def surface_patch(mesh: Mesh, centre_m: Vec3, radius_m: float) -> Mesh:
     vertices = mesh.vertices[used]
     renumbered = np.array([[remap[int(index)] for index in face] for face in faces], dtype=np.int64)
     return Mesh(vertices, renumbered)
+
+
+# ------------------------------------------------------------- flex grid
+@dataclass(frozen=True)
+class GridPatch:
+    """A surface patch resampled onto a regular grid, ready to deform.
+
+    A MuJoCo flex body and most deformable models want a structured grid: rows
+    and columns, every vertex in the same lattice, so the solver can index
+    neighbours without a topology lookup. A patch cut out of a mask is an
+    irregular triangle soup, which is fine as a keep-out surface and wrong as a
+    thing to sew. This resamples one into the other and measures what the
+    resampling cost in shape.
+    """
+
+    mesh: Mesh
+    rows: int
+    cols: int
+    origin_m: np.ndarray
+    axis_u: np.ndarray
+    axis_v: np.ndarray
+    normal: np.ndarray
+    spacing_m: float
+    misses: int
+    rms_mm: float
+    max_mm: float
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rows": self.rows,
+            "cols": self.cols,
+            "vertices": int(len(self.mesh.vertices)),
+            "triangles": self.mesh.triangle_count,
+            "spacing_mm": round(self.spacing_m * 1000.0, 3),
+            "area_mm2": round(self.mesh.area_mm2(), 1),
+            "misses": self.misses,
+            "rms_mm": round(self.rms_mm, 4),
+            "max_mm": round(self.max_mm, 4),
+        }
+
+
+def patch_frame(patch: Mesh) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Centre, two in-plane axes and the normal for a patch, by principal axes."""
+    centre = patch.vertices.mean(axis=0)
+    centred = patch.vertices - centre
+    _, _, vh = np.linalg.svd(centred, full_matrices=False)
+    axis_u = vh[0] / np.linalg.norm(vh[0])
+    axis_v = vh[1] / np.linalg.norm(vh[1])
+    normal = np.cross(axis_u, axis_v)
+    normal /= np.linalg.norm(normal)
+    return centre, axis_u, axis_v, normal
+
+
+def _ray_hits(origin: np.ndarray, direction: np.ndarray, mesh: Mesh) -> float:
+    """Distance along `direction` to the nearest triangle hit, NaN for a miss.
+
+    Moller-Trumbore, vectorised over the triangles: a patch is a few thousand
+    triangles, so one pass per grid point is cheap enough to run without a
+    spatial index.
+    """
+    a = mesh.vertices[mesh.faces[:, 0]]
+    b = mesh.vertices[mesh.faces[:, 1]]
+    c = mesh.vertices[mesh.faces[:, 2]]
+    edge1 = b - a
+    edge2 = c - a
+    pvec = np.cross(direction, edge2)
+    det = np.einsum("ij,ij->i", edge1, pvec)
+    keep = np.abs(det) > 1e-14
+    inv = np.zeros_like(det)
+    inv[keep] = 1.0 / det[keep]
+    tvec = origin - a
+    u = np.einsum("ij,ij->i", tvec, pvec) * inv
+    qvec = np.cross(tvec, edge1)
+    v = np.einsum("j,ij->i", direction, qvec) * inv
+    t = np.einsum("ij,ij->i", edge2, qvec) * inv
+    hit = keep & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t > 0.0)
+    if not np.any(hit):
+        return float("nan")
+    return float(np.min(t[hit]))
+
+
+def resample_to_grid(patch: Mesh, rows: int = 21, cols: int = 21) -> GridPatch:
+    """Resample a patch onto a rows-by-cols lattice that follows its surface.
+
+    The lattice is laid out in the patch's principal plane, sized to the largest
+    square that still lands on the surface everywhere, and each lattice point is
+    cast onto the surface along the plane normal. The patch's curvature survives
+    as a height field; what is lost is the boundary, which is now a rectangle.
+    """
+    if rows < 2 or cols < 2:
+        raise ValueError("a grid needs at least two rows and two columns")
+    centre, axis_u, axis_v, normal = patch_frame(patch)
+    local = patch.vertices - centre
+    u = local @ axis_u
+    v = local @ axis_v
+    half = 0.5 * float(min(u.max() - u.min(), v.max() - v.min()))
+    u_mid = 0.5 * float(u.max() + u.min())
+    v_mid = 0.5 * float(v.max() + v.min())
+    lift = 0.05
+
+    def lattice(half_size: float) -> tuple[np.ndarray, int]:
+        su = np.linspace(u_mid - half_size, u_mid + half_size, cols)
+        sv = np.linspace(v_mid - half_size, v_mid + half_size, rows)
+        points = np.zeros((rows * cols, 3))
+        misses = 0
+        index = 0
+        for vv in sv:
+            for uu in su:
+                base = centre + axis_u * uu + axis_v * vv
+                t = _ray_hits(base + normal * lift, -normal, patch)
+                if not np.isfinite(t):
+                    misses += 1
+                    points[index] = base
+                else:
+                    points[index] = base + normal * (lift - t)
+                index += 1
+        return points, misses
+
+    # Shrink the square until every lattice point finds the surface. A patch cut
+    # by a sphere is a disc, so the answer sits near 1/sqrt(2) of the half-width,
+    # but the search measures it rather than assuming the shape.
+    low, high = 0.0, half
+    points, misses = lattice(high)
+    best = (high, points, misses)
+    if misses:
+        for _ in range(18):
+            mid = 0.5 * (low + high)
+            points, misses = lattice(mid)
+            if misses == 0:
+                low, best = mid, (mid, points, misses)
+            else:
+                high = mid
+        if best[2] != 0:
+            low = 0.0
+            best = (low, *lattice(low))
+    half_used, points, misses = best
+
+    faces = []
+    for row in range(rows - 1):
+        for col in range(cols - 1):
+            i0 = row * cols + col
+            faces.append([i0, i0 + 1, i0 + cols])
+            faces.append([i0 + 1, i0 + cols + 1, i0 + cols])
+    mesh = Mesh(points, np.array(faces, dtype=np.int64))
+
+    # What the resampling cost: how far each original vertex sits from the height
+    # field the lattice describes, in millimetres.
+    su = np.linspace(u_mid - half_used, u_mid + half_used, cols)
+    sv = np.linspace(v_mid - half_used, v_mid + half_used, rows)
+    heights = ((points - centre) @ normal).reshape(rows, cols)
+    residuals = []
+    for vertex, uu, vv in zip(patch.vertices, u, v):
+        if not (su[0] <= uu <= su[-1] and sv[0] <= vv <= sv[-1]):
+            continue
+        ci = int(np.clip(np.searchsorted(su, uu) - 1, 0, cols - 2))
+        ri = int(np.clip(np.searchsorted(sv, vv) - 1, 0, rows - 2))
+        fu = (uu - su[ci]) / (su[ci + 1] - su[ci])
+        fv = (vv - sv[ri]) / (sv[ri + 1] - sv[ri])
+        h = (heights[ri, ci] * (1 - fu) * (1 - fv)
+             + heights[ri, ci + 1] * fu * (1 - fv)
+             + heights[ri + 1, ci] * (1 - fu) * fv
+             + heights[ri + 1, ci + 1] * fu * fv)
+        residuals.append(abs(float((vertex - centre) @ normal) - h))
+    residuals = np.array(residuals) if residuals else np.zeros(1)
+    return GridPatch(
+        mesh=mesh,
+        rows=rows,
+        cols=cols,
+        origin_m=centre,
+        axis_u=axis_u,
+        axis_v=axis_v,
+        normal=normal,
+        spacing_m=float((2.0 * half_used) / max(rows - 1, cols - 1)),
+        misses=misses,
+        rms_mm=float(np.sqrt(np.mean(residuals ** 2)) * 1000.0),
+        max_mm=float(np.max(residuals) * 1000.0),
+    )
