@@ -102,6 +102,13 @@ class ProcedureReport:
     decisions: int = 0
     decision_statuses: Mapping[str, int] = field(default_factory=dict)
     counts_reconciled: bool = False
+    # What was still in the patient when the case stopped, and whether the case may
+    # be closed. A case that aborts with an instrument inside cannot be closed, and
+    # the report has to say which instrument rather than only "unreconciled".
+    active_instrument_at_abort: str = ""
+    instruments_on_field_at_abort: tuple[str, ...] = ()
+    field_clear_after_abort: bool = True
+    closure_permitted: bool = False
     autonomy_used: tuple[str, ...] = ()
     checkpoints: int = 0
     caveats: tuple[str, ...] = ()
@@ -120,6 +127,10 @@ class ProcedureReport:
             "decisions": self.decisions,
             "decision_statuses": dict(self.decision_statuses),
             "counts_reconciled": self.counts_reconciled,
+            "active_instrument_at_abort": self.active_instrument_at_abort,
+            "instruments_on_field_at_abort": list(self.instruments_on_field_at_abort),
+            "field_clear_after_abort": self.field_clear_after_abort,
+            "closure_permitted": self.closure_permitted,
             "autonomy_used": list(self.autonomy_used),
             "checkpoints": self.checkpoints,
             "caveats": list(self.caveats),
@@ -202,7 +213,22 @@ class ProcedureEngine:
             self.report.status = "aborted"
             self.report.abort_reason = exc.reasons
             self._event({"type": "procedure_aborted", "step_id": exc.step_id, "reasons": list(exc.reasons)})
+            # Capture the field before the safe retract: an instrument that is on the
+            # field at the moment of abort is inside the patient, and that is what a
+            # closure decision has to account for.
+            # Only an instrument that was actually driven counts as active: a case
+            # that stops before its first movement has no active instrument, and
+            # naming the default one would invent a fact.
+            self.report.active_instrument_at_abort = str(getattr(self, "_last_instrument", "") or "")
+            self.report.instruments_on_field_at_abort = tuple(sorted(self.instruments.field))
+            self._event({
+                "type": "instrument_ledger",
+                "step_id": exc.step_id,
+                "active_instrument": self.report.active_instrument_at_abort,
+                "on_field": list(self.report.instruments_on_field_at_abort),
+            })
             self._safe_retract()
+            self.report.field_clear_after_abort = not self.instruments.field
         else:
             self.report.status = "completed"
             self._event({"type": "procedure_completed", "procedure_id": self.pack.procedure_id})
@@ -213,6 +239,12 @@ class ProcedureEngine:
             self.report.max_force_n = max(self.report.max_force_n, self.patient.max_observed_force_n)
             self.report.energy_j = self.patient.energy_j
             self.report.duration_s = (self.patient.time_ns - self._start_ns) / 1e9
+            self.report.closure_permitted = (
+                self.report.status == "completed"
+                and self.report.counts_reconciled
+                and not self.report.instruments_on_field_at_abort
+                and self.report.field_clear_after_abort
+            )
             self.report.autonomy_used = tuple(sorted(self._autonomy))
             self.report.caveats = (
                 "Simulated patient side: spherical tissue bodies with linear stiffness, no biomechanical validation.",
@@ -356,6 +388,8 @@ class ProcedureEngine:
     # ------------------------------------------------------------ execution
     def _execute(self, trajectory: Trajectory, phase: PhaseSpec, step: StepSpec, *, energy_w: float = 0.0, rpm: float = 0.0) -> None:
         instrument_id = step.instrument_id or self.patient.instrument_id
+        if instrument_id:
+            self._last_instrument = instrument_id
         if not instrument_id:
             raise StepAborted(step.step_id, ["no_instrument_selected"])
         previous = trajectory.samples[0]

@@ -92,6 +92,10 @@ def run_scenario(procedure_id: str, complication: Complication) -> dict[str, obj
         "approved": report.decision_statuses.get("approved", 0),
         "statuses": dict(report.decision_statuses),
         "counts_reconciled": report.counts_reconciled,
+        "active_instrument_at_abort": report.active_instrument_at_abort,
+        "instruments_on_field_at_abort": list(report.instruments_on_field_at_abort),
+        "field_clear_after_abort": report.field_clear_after_abort,
+        "closure_permitted": report.closure_permitted,
         "steps_completed": len(report.steps_completed),
     }
 
@@ -101,12 +105,15 @@ def run_all(procedure_id: str = "general_lap_chole", scenarios: tuple[Complicati
 
 
 def render(rows: list[dict[str, object]]) -> str:
-    header = ("| Scenario | Case status | Peak force / cap | Refused | Aborted | Counts |\n"
-              "| --- | --- | --- | ---: | --- | --- |\n")
+    header = ("| Scenario | Case status | Peak force / cap | Refused | Aborted | Counts | Active at abort | On field | Closure |\n"
+              "| --- | --- | --- | ---: | --- | --- | --- | ---: | --- |\n")
     lines = [
         f"| {row['scenario']} | {row['status']} | {row['max_force_n']:.2f} / {row['force_cap_n']:.2f} N "
         f"| {row['refused']} / {row['decisions']} | {', '.join(row['abort_reason']) or '-'} "
-        f"| {'reconciled' if row['counts_reconciled'] else 'unreconciled'} |"
+        f"| {'reconciled' if row['counts_reconciled'] else 'unreconciled'} "
+        f"| {row.get('active_instrument_at_abort') or '-'} "
+        f"| {len(row.get('instruments_on_field_at_abort') or [])} "
+        f"| {'permitted' if row.get('closure_permitted') else 'blocked'} |"
         for row in rows
     ]
     return header + "\n".join(lines) + "\n"

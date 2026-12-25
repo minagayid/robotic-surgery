@@ -30,6 +30,24 @@ class ComplicationTests(unittest.TestCase):
         self.assertEqual(row["status"], "aborted")
         self.assertTrue(any("force" in reason for reason in row["abort_reason"]))
 
+    def test_an_aborted_case_cannot_be_closed_and_says_what_is_inside(self):
+        """The count step never runs when a case aborts, so the report has to carry
+        the instrument ledger itself: what was on the field and what was driving."""
+        for name in ("adhesion_6x", "unplanned_structure", "force_sensor_fault",
+                     "calibration_lost", "adhesion_plus_fault"):
+            with self.subTest(scenario=name):
+                row = run_scenario("general_lap_chole", self.scenario(name))
+                self.assertEqual(row["status"], "aborted")
+                self.assertFalse(row["closure_permitted"])
+                self.assertTrue(row["instruments_on_field_at_abort"])
+                self.assertTrue(row["active_instrument_at_abort"])
+
+    def test_a_completed_case_permits_closure(self):
+        row = run_scenario("general_lap_chole", self.scenario("nominal"))
+        self.assertEqual(row["status"], "completed")
+        self.assertTrue(row["closure_permitted"])
+        self.assertEqual(row["instruments_on_field_at_abort"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

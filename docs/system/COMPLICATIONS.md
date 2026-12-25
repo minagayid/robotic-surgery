@@ -7,14 +7,14 @@ not what the plan assumed, does the supervisor hold?
 patients and reports what the supervisor did. The patient is simulated, the
 numbers are host-side, and nothing here is a hardware or clinical claim.
 
-| Scenario | Case status | Peak force / cap | Refused | Aborted on | Counts |
-| --- | --- | --- | ---: | --- | --- |
-| nominal | completed | 2.84 / 12.00 N | 0 / 4687 | - | reconciled |
-| adhesion_6x | aborted | 11.96 / 12.00 N | 2 / 1883 | projected_force_above_limit | unreconciled |
-| unplanned_structure | aborted | 11.49 / 12.00 N | 2 / 2 | measured_force_above_limit | unreconciled |
-| force_sensor_fault | aborted | 0.69 / 12.00 N | 2 / 2 | sensor_unhealthy | unreconciled |
-| calibration_lost | aborted | 0.69 / 12.00 N | 2 / 2 | calibration_not_registered | unreconciled |
-| adhesion_plus_fault | aborted | 4.16 / 12.00 N | 2 / 2 | sensor_unhealthy | unreconciled |
+| Scenario | Case status | Peak force / cap | Refused | Aborted on | Counts | Active at abort | On field | Closure |
+| --- | --- | --- | ---: | --- | --- | --- | ---: | --- |
+| nominal | completed | 2.84 / 12.00 N | 0 / 4687 | - | reconciled | - | 0 | permitted |
+| adhesion_6x | aborted | 11.96 / 12.00 N | 2 / 1883 | projected_force_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
+| unplanned_structure | aborted | 11.49 / 12.00 N | 2 / 2 | measured_force_above_limit | unreconciled | camera_30_10 | 7 | blocked |
+| force_sensor_fault | aborted | 0.69 / 12.00 N | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| calibration_lost | aborted | 0.69 / 12.00 N | 2 / 2 | calibration_not_registered | unreconciled | camera_30_10 | 7 | blocked |
+| adhesion_plus_fault | aborted | 4.16 / 12.00 N | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
 
 What the table says, including the uncomfortable part:
 
@@ -31,9 +31,22 @@ What the table says, including the uncomfortable part:
   cap - and the abort reason is `projected_force_above_limit` rather than
   `measured_force_above_limit`. The nominal case is unchanged: 2.84 N, completed,
   0 refusals, so the guard is not firing on ordinary tissue.
-- Counts do not reconcile in any aborted case. That is expected: the case stops
-  mid-procedure with instruments still inside, and the report says so rather than
-  claiming a clean finish.
+- Counts do not reconcile in any aborted case, and now the report says why instead
+  of only that. The instrument-count step never runs when a case aborts, so the
+  ledger is taken at the abort itself: which instrument was driving (the clip
+  applier for the stiff-tissue case, the scope for the ones that stop before any
+  tissue work) and how many instruments were on the field. Seven on the field in
+  every abnormal case, because the field is what was opened for the procedure.
+- **Closure is blocked, not just reported.** `closure_permitted` is true only when
+  the case completed, the counts reconciled, nothing was on the field at abort and
+  the safe retract cleared it. Every abnormal case returns `blocked`; the nominal
+  case returns `permitted`. A case that stops with instruments inside cannot be
+  closed, and the report now carries that as a decision rather than as a note.
+- The numbers above are unchanged by that work: peak force, refusals, decisions and
+  abort reasons are identical to the run before the ledger existed (11.96 / 11.49 /
+  0.69 / 0.69 / 4.16 N, 2 refusals in each abnormal case, 4687 decisions and 0
+  refusals in the nominal one). A safety report that changes the case while
+  claiming to describe it would be the wrong kind of improvement.
 
 Tests: `tests/test_complications.py` runs the nominal case, a lost calibration, a
 failing force sensor, and stiff tissue, and asserts each outcome.
