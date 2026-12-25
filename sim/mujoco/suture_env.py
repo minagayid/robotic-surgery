@@ -85,6 +85,18 @@ HANDOVER_CENTRE = np.array([-0.030, 0.0, 0.0580])
 NEEDLE_REST_TOP = 0.0298
 GRASP_RADIUS = 0.004
 
+# Collision bitmasks: the thread collides with the membrane and the needle, and
+# not with itself, so a chain of capsules does not fight its own contacts.
+NEEDLE_BIT = 1
+THREAD_BIT = 2
+MEMBRANE_BIT = 4
+
+# The wound channel: the region of membrane the needle opened, through which the
+# thread is allowed to pass. Without it a thread with collisions on can only lie
+# on top of the membrane, because the membrane has no cut in it.
+WOUND_CHANNEL_RADIUS = 0.0030
+WOUND_CHANNEL_DEPTH = 0.0080
+
 THREAD_SEGMENTS = 18
 THREAD_SEGMENT = 0.004
 THREAD_RADIUS = 0.0004
@@ -140,7 +152,8 @@ def _needle_xml() -> str:
             f'<geom type="capsule" size="0.0004 {length / 2:.6f}" '
             f'pos="{mid[0]:.6f} {mid[1]:.6f} {mid[2]:.6f}" '
             f'euler="0 {-angle:.6f} 0" mass="{NEEDLE_MASS / NEEDLE_SEGMENTS:.8f}" '
-            f'rgba="0.75 0.78 0.82 1" friction="0.6 0.005 0.0001"/>'
+            f'rgba="0.75 0.78 0.82 1" friction="0.6 0.005 0.0001" '
+            f'contype="{NEEDLE_BIT}" conaffinity="{NEEDLE_BIT | THREAD_BIT | MEMBRANE_BIT}"/>'
         )
     return "\n      ".join(geoms)
 
@@ -156,9 +169,11 @@ def _thread_xml(origin: tuple[float, float, float]) -> str:
         inner = (
             f'<body name="thread{index}" {position}>'
             f'<joint type="ball" damping="0.0008" armature="0.00002"/>'
-            f'<geom type="capsule" size="{THREAD_RADIUS} {THREAD_SEGMENT / 2:.6f}" '
+            f'<geom name="threadgeom{index}" type="capsule" '
+            f'size="{THREAD_RADIUS} {THREAD_SEGMENT / 2:.6f}" '
             f'pos="0 0 {-THREAD_SEGMENT / 2:.6f}" mass="0.00008" '
-            f'rgba="0.15 0.35 0.85 1" contype="0" conaffinity="0"/>'
+            f'rgba="0.15 0.35 0.85 1" contype="{THREAD_BIT}" '
+            f'conaffinity="{NEEDLE_BIT | MEMBRANE_BIT}"/>'
             f"{inner}</body>"
         )
     return inner
@@ -266,6 +281,7 @@ class SutureEnv:
         self.dynamic_tips = dynamic_tips
         self.xml = build_xml(thread=thread, tissue=tissue, needle_centre=needle_centre, dynamic_tips=dynamic_tips)
         self.model = mujoco.MjModel.from_xml_string(self.xml)
+        self._assign_collision_bits()
         self.model.opt.timestep = 1.0 / SIM_HZ
         self.data = mujoco.MjData(self.model)
         self.render_enabled = render
@@ -318,6 +334,10 @@ class SutureEnv:
         self.steps = 0
         self.max_rcm_error = 0.0
         self.puncture = False
+        # The channel opens when the needle crosses the membrane; until then
+        # there is nothing for the thread to pass through.
+        self.channel: np.ndarray | None = None
+        self.channel_segments = 0
         self.entry_xy: np.ndarray | None = None
         self.min_tip_z = 10.0
         self._place_tips()
@@ -407,7 +427,7 @@ class SutureEnv:
     # ---------------------------------------------------------------- grasp
     def _set_grasp(self, which: int, active: bool) -> None:
         """Grasp: a weld on a dynamic tip, a captured offset on a mocap tip."""
-        if False:  # the weld path is kept for the next session; see docs/SUTURING_TASK.md
+        if self.dynamic_tips:
             equality = self.graspA if which == 0 else self.graspB
             if active:
                 tip_name = "tipA" if which == 0 else "tipB"
@@ -415,9 +435,23 @@ class SutureEnv:
                 tip_mat = np.array(self.data.xmat[self.model.body(tip_name).id]).reshape(3, 3)
                 needle_pos = np.array(self.data.xpos[self.needle_body])
                 needle_mat = np.array(self.data.xmat[self.needle_body]).reshape(3, 3)
-                self.model.eq_data[equality][0:3] = tip_mat.T @ (needle_pos - tip_pos)
-                self.model.eq_data[equality][3:7] = _matrix_to_quat(tip_mat.T @ needle_mat)
-                self.model.eq_data[equality][7] = 1.0
+                # A weld's relative pose lives at eq_data[3:6] (position) and
+                # [6:10] (quaternion as x y z w). Writing it to [0:3] and [3:7],
+                # which is where this code first put it, lands in the anchor and
+                # half the quaternion and the constraint then does nothing useful.
+                self.model.eq_data[equality][3:6] = tip_mat.T @ (needle_pos - tip_pos)
+                w, x, y, z = _matrix_to_quat(tip_mat.T @ needle_mat)
+                self.model.eq_data[equality][6:10] = [x, y, z, w]
+                # Two rigid welds on one needle over-constrain it, so a handover is
+                # a transfer: the new weld takes over and the old one lets go in the
+                # same step. A real simultaneous grasp is compliant enough not to
+                # need that; a pair of rigid constraints is not.
+                other = 1 - which
+                self.data.eq_active[self.graspA if other == 0 else self.graspB] = 0
+                if other == 0:
+                    self.held_a = False
+                else:
+                    self.held_b = False
             self.data.eq_active[equality] = 1 if active else 0
             return
         if active:
@@ -470,6 +504,8 @@ class SutureEnv:
         same bargain the block task makes, and it is why no puncture force is
         reported.
         """
+        if self.dynamic_tips:
+            return  # the weld carries it; writing a pose as well would fight it
         for which in (0, 1):
             held = self.held_a if which == 0 else self.held_b
             if not held:
@@ -548,6 +584,68 @@ class SutureEnv:
         if not self.puncture and tip[2] < MEMBRANE_Z - 0.0005:
             self.puncture = True
             self.entry_xy = tip[:2].copy()
+            self.channel = np.array([tip[0], tip[1], MEMBRANE_Z], dtype=float)
+        self._update_channel()
+
+    def _assign_collision_bits(self) -> None:
+        """Give the membrane and the thread their own collision bits.
+
+        `flexcomp` does not take `contype`/`conaffinity` in the XML, so the
+        membrane's bits are set on the compiled model. The thread collides with
+        the membrane and the needle but not with itself: a chain of capsules that
+        collides with its own neighbours fights every contact it makes.
+        """
+        for geom in range(self.model.ngeom):
+            name = mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_GEOM, geom) or ""
+            if name.startswith("threadgeom"):
+                self.model.geom_contype[geom] = THREAD_BIT
+                self.model.geom_conaffinity[geom] = NEEDLE_BIT | MEMBRANE_BIT
+            elif name.startswith("tissue"):
+                self.model.geom_contype[geom] = MEMBRANE_BIT
+                self.model.geom_conaffinity[geom] = NEEDLE_BIT | THREAD_BIT
+
+    def _update_channel(self) -> None:
+        """Let the thread pass through the wound, and only there.
+
+        The membrane is a pinned grid with no cut in it, so a thread with
+        collisions on can only lie on top of it. The channel stands in for the
+        cut: thread segments inside the cylinder the needle opened lose their
+        collision bits and can be pulled through, while every other segment keeps
+        them and still rests on the tissue. This is a collision region, not a hole
+        in the mesh - the mesh is not cut, and the membrane's deformation at the
+        puncture is what stands in for tissue being pushed aside.
+        """
+        if not self.has_thread:
+            return
+        if self.channel is None:
+            for index in range(THREAD_SEGMENTS):
+                geom = self.model.geom(f"threadgeom{index}").id
+                self.model.geom_contype[geom] = THREAD_BIT
+                self.model.geom_conaffinity[geom] = NEEDLE_BIT | MEMBRANE_BIT
+            self.channel_segments = 0
+            return
+        inside = 0
+        for index in range(THREAD_SEGMENTS):
+            geom = self.model.geom(f"threadgeom{index}").id
+            centre = np.array(self.data.geom_xpos[geom], dtype=float)
+            radial = float(np.linalg.norm(centre[:2] - self.channel[:2]))
+            vertical = abs(float(centre[2]) - MEMBRANE_Z)
+            if radial <= WOUND_CHANNEL_RADIUS and vertical <= WOUND_CHANNEL_DEPTH:
+                self.model.geom_contype[geom] = 0
+                self.model.geom_conaffinity[geom] = 0
+                inside += 1
+            else:
+                self.model.geom_contype[geom] = THREAD_BIT
+                self.model.geom_conaffinity[geom] = NEEDLE_BIT | MEMBRANE_BIT
+        self.channel_segments = inside
+
+    def thread_through_mm(self) -> float:
+        """How far the deepest piece of thread has been pulled below the membrane."""
+        if not self.has_thread:
+            return 0.0
+        lowest = min(float(self.data.geom_xpos[self.model.geom(f"threadgeom{index}").id][2])
+                     for index in range(THREAD_SEGMENTS))
+        return max(0.0, (MEMBRANE_Z - lowest) * 1000.0)
 
     # ----------------------------------------------------------------- info
     def bite_depth_mm(self) -> float:
@@ -571,6 +669,8 @@ class SutureEnv:
             "thread_stretch": round(self.thread_stretch(), 4),
             "membrane_deformation_mm": round(self.membrane_deformation_mm(), 3),
             "thread_attached": self.thread_attached(),
+            "thread_through_mm": round(self.thread_through_mm(), 3),
+            "channel_segments": int(self.channel_segments),
         }
 
     def render_frame(self) -> np.ndarray:

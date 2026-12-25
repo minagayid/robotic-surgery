@@ -43,6 +43,26 @@ def _middle_site(centre: np.ndarray, theta: float) -> np.ndarray:
     return centre + NEEDLE_RADIUS * np.array([math.cos(theta), 0.0, -math.sin(theta)])
 
 
+def _needle_middle(env: "SutureEnv", theta: float, nominal_centre: np.ndarray) -> np.ndarray:
+    """Where instrument B should hold the needle, read from the needle itself.
+
+    `_middle_site` assumes the needle sits in its nominal rest frame. Once the
+    first instrument has carried it, the needle has rolled with that tip, and in
+    the measured episode the site body came out 180 degrees round, on the
+    opposite side of the needle from where the nominal arc put it: 16 mm of aim
+    error for an 8 mm radius. So the site is read from the site body and rotated
+    about the needle's own axis instead of being assumed.
+    """
+    if not env.dynamic_tips:
+        return _middle_site(nominal_centre, theta)
+    centre = np.array(env.data.xpos[env.needle_body], float)
+    rot = np.array(env.data.xmat[env.needle_body], float).reshape(3, 3)
+    local = rot.T @ (np.array(env.grasp_site(1), float) - centre)
+    c, s = math.cos(theta), math.sin(theta)
+    return centre + rot @ np.array([c * local[0] + s * local[2], local[1],
+                                    -s * local[0] + c * local[2]])
+
+
 def _tail_site(centre: np.ndarray, theta: float) -> np.ndarray:
     angle = math.radians(-45.0) - theta
     return centre + NEEDLE_RADIUS * np.array([math.cos(angle), 0.0, math.sin(angle)])
@@ -68,6 +88,32 @@ def _move(env: SutureEnv, which: int, target: np.ndarray, roll: float | None = N
         env.settle(1)
 
 
+def _close_on_site(env: SutureEnv, which: int, tol: float = 0.0008,
+                   max_steps: int = 80) -> float:
+    """Walk the tip onto the site it is about to grasp, then close the jaw.
+
+    The weld freezes whatever offset exists at the instant the jaw closes, so a
+    fixed step count bakes the approach error into the grasp: measured at 11.6 mm
+    with four steps, which came back out as a 9.6 mm entry error after the
+    handover. Under dynamic tips the tip is a servo and can be chased; the
+    kinematic path keeps its fixed step counts so its numbers stay reproducible.
+    """
+    if not env.dynamic_tips:
+        return 0.0
+    gap = float("inf")
+    body = env.model.body("tipA" if which == 0 else "tipB").id
+    for _ in range(max_steps):
+        site = np.array(env.grasp_site(which), dtype=float)
+        tip = np.array(env.data.xpos[body], dtype=float)
+        gap = float(np.linalg.norm(site - tip))
+        if gap <= tol:
+            return gap
+        current = np.array(env.tip_a if which == 0 else env.tip_b, dtype=float)
+        env.move_tool(which, current + (site - tip), None)
+        env.settle(1)
+    return gap
+
+
 def run_episode(env: SutureEnv) -> dict:
     env.reset()
     needle_centre = np.array(env.data.xpos[env.needle_body], dtype=float)
@@ -76,6 +122,7 @@ def run_episode(env: SutureEnv) -> dict:
     tail = _tail_site(needle_centre, 0.0)
     _move(env, 0, tail + np.array([0.0, 0.0, APPROACH_HEIGHT]), steps=4)
     _move(env, 0, tail, steps=4)
+    _close_on_site(env, 0)
     env.jaw_a = 0.0
     env.settle(3)
     picked = env.held_a
@@ -87,9 +134,10 @@ def run_episode(env: SutureEnv) -> dict:
     _move(env, 0, handover_tail, steps=6)
 
     # 3. The second instrument takes the middle of the needle.
-    middle = _middle_site(HANDOVER_CENTRE, 0.0)
+    middle = _needle_middle(env, 0.0, HANDOVER_CENTRE)
     _move(env, 1, middle + np.array([0.0, 0.0, 0.020]), steps=6)
     _move(env, 1, middle, steps=6)
+    _close_on_site(env, 1)
     env.jaw_b = 0.0
     env.settle(3)
     took_over = env.held_b
@@ -102,17 +150,17 @@ def run_episode(env: SutureEnv) -> dict:
     # 5. Turn the needle clear of the membrane before lowering it: at zero roll
     #    the tail hangs 0.3 mm above the surface, which is not clearance.
     for theta in np.linspace(0.0, -math.radians(45.0), 6):
-        _move(env, 1, _middle_site(HANDOVER_CENTRE, float(theta)), float(theta), steps=2)
+        _move(env, 1, _needle_middle(env, float(theta), HANDOVER_CENTRE), float(theta), steps=2)
 
     # 6. Lower the arc centre to the drive height, then roll the needle so the
     #    tip sweeps down through the membrane at the entry point.
     for fraction in np.linspace(0.0, 1.0, 8):
         centre = HANDOVER_CENTRE + fraction * (DRIVE_CENTRE - HANDOVER_CENTRE)
         theta = -math.radians(45.0)
-        _move(env, 1, _middle_site(centre, theta), theta, steps=2)
+        _move(env, 1, _needle_middle(env, theta, centre), theta, steps=2)
 
     for theta in np.linspace(-math.radians(45.0), math.radians(135.0), 40):
-        _move(env, 1, _middle_site(DRIVE_CENTRE, float(theta)), float(theta), steps=2)
+        _move(env, 1, _needle_middle(env, float(theta), DRIVE_CENTRE), float(theta), steps=2)
         if env.puncture and env.bite_depth_mm() >= 2.0:
             break
 
