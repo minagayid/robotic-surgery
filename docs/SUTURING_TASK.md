@@ -125,6 +125,34 @@ Two things it does **not** buy yet, both of which are the point of it:
 The default is still the mocap tip, so every number in the table at the top of
 this page is unchanged and the dynamic tip is an addition, not a replacement.
 
+### The grasp as an applied wrench: also tried, also unstable
+
+A second attempt replaced the weld with an explicit spring-damper: a force and
+torque proportional to the pose error between the tool and the needle, applied to
+the needle and with the opposite sign to the tool, so the pair is consistent.
+That is the model a real jaw most resembles, and it is what would make contact
+force return through the instrument without a constraint.
+
+| stiffness / rate | result |
+|---|---|
+| k = 4000 N/m at 240 Hz | 16,605 N and NaN in the needle's joint |
+| k = 60 N/m at 240 Hz | needle thrown 4.7 m, handover lost |
+| k = 800 N/m at 1200 Hz | 690 N and NaN at 0.29 s |
+
+The reason is arithmetic rather than tuning: a 1.2 g needle on a spring of
+stiffness k has a natural frequency of sqrt(k/m), and at k = 4000 that is 1,800
+rad/s against a 240 Hz step of 0.004 s - a factor of eight past the stability
+limit of an explicit integrator. Softening it enough to be stable makes the grasp
+too weak to carry the needle. A higher rate helps less than it costs, because the
+tip is itself held by servos that react to the same wrench.
+
+So the grasp still needs the equality constraint, and the obstacle is that
+MuJoCo's weld relpose does not behave as its documentation reads when written at
+runtime. The evidence is a two-body experiment: a weld between a mocap body and a
+free body, with `eq_data[0][0:3] = [0.05, 0, 0]` written after the model loads,
+leaves the free body 0.95 m away rather than 50 mm. Until that is understood, any
+"force-transmitting grasp" claim would rest on a number I cannot reproduce.
+
 ## The force-transmitting grasp: tried, and it did not hold
 
 The first attempt at the next step below was made on 2026-12-25 and failed, and
