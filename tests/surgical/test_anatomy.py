@@ -2,10 +2,41 @@
 
 from __future__ import annotations
 
+import importlib.util
 import math
 import unittest
 
 import numpy as np
+
+# The anatomy path imports two optional packages lazily: scikit-image for the
+# marching cubes that turns a mask into a surface, and nibabel for reading the
+# .nii.gz files. Neither is a core dependency. A machine without scikit-image
+# cannot run any test in this file, so the module skips with the reason instead
+# of erroring thirteen times and looking like a broken suite.
+_OPTIONAL = {
+    "skimage": "scikit-image (the marching cubes that turn a mask into a surface)",
+    "nibabel": "nibabel (reading the .nii.gz mask files)",
+}
+
+
+def _missing(packages: tuple[str, ...]) -> list[str]:
+    missing = []
+    for name in packages:
+        try:
+            found = importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            missing.append(f"{name}: {_OPTIONAL[name]}")
+    return missing
+
+
+def setUpModule() -> None:  # noqa: N802 - unittest's name
+    missing = _missing(("skimage",))
+    if missing:
+        raise unittest.SkipTest(
+            "the anatomy path needs " + "; ".join(missing)
+            + " - install them with: pip install -e .[anatomy]")
 
 from robotic_surgery.surgical.anatomy import (
     KeepOutOrgan,
@@ -145,6 +176,14 @@ class RealMaskTests(unittest.TestCase):
 
         if not os.path.exists(f"{self.ROOT}/liver.nii.gz"):
             self.skipTest("real masks are not present at /workspace/organs")
+        # nibabel is what reads a .nii.gz, and it is deliberately not a core
+        # dependency: only these tests need it. Without it they skip with this
+        # reason rather than erroring, because an error here says the suite is
+        # broken when what it means is that the optional reader is absent.
+        missing = _missing(("nibabel",))
+        if missing:
+            self.skipTest("the real-mask tests need " + "; ".join(missing)
+                          + " - install them with: pip install -e .[anatomy]")
 
     def test_the_liver_patch_resamples_onto_a_grid(self) -> None:
         from robotic_surgery.surgical.anatomy import load_mask, surface_patch

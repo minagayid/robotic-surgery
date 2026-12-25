@@ -16,6 +16,10 @@ ml = ["torch>=2.1", "opencv-python>=4.8", "mediapipe>=0.10", "transformers>=4.40
 sim = ["mujoco>=3.1"]
 # The convolutional vision experiment in sim/laparoscopic/vision_cnn.py.
 vision = ["torch>=2.1"]
+# The two packages the anatomy path imports lazily: scikit-image for marching
+# cubes, nibabel for reading the .nii.gz masks. Optional: the anatomy tests skip
+# with a reason naming whichever is absent.
+anatomy = ["nibabel>=5.0", "scikit-image>=0.22"]
 dev = ["pytest>=7.4", "ruff>=0.4"]
 
 [project.scripts]
