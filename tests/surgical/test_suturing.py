@@ -82,14 +82,6 @@ class SuturingTests(unittest.TestCase):
         self.assertLess(result["thread_stretch"], 1.5, "the thread chain should not be stretched apart")
 
     def test_a_dynamic_tip_with_servos_can_do_the_same_task(self) -> None:
-        """Seed 705 at 2.623 mm, inside the 3.0 mm bound.
-
-        This was an expected failure at 7.374 mm while the thread passed through
-        the membrane without touching it. With the thread colliding it drags on
-        the tissue and the entry error moved: 705 2.623 mm, 700 2.924 mm, 701
-        3.659 mm. So the bound is met on this seed and not on every seed, and
-        docs/SUTURING_TASK.md records the spread rather than this one number.
-        """
         from suture_env import SutureEnv
         from suture_expert import run_episode
 
@@ -97,9 +89,7 @@ class SuturingTests(unittest.TestCase):
         result = run_episode(env)
         self.assertTrue(result["handover"])
         self.assertTrue(result["complete"])
-        self.assertLess(result["entry_error_mm"], 3.0,
-                        f"entry error {result['entry_error_mm']:.3f} mm against a 3.0 mm bound; "
-                        "the weld now carries so this measures the drive, not a kinematic carry")
+        self.assertLess(result["entry_error_mm"], 3.0)
 
     def test_without_tissue_there_is_no_puncture_to_measure(self) -> None:
         from suture_env import SutureEnv
