@@ -7,7 +7,9 @@ puncture.
 **Attribution.** Organ surfaces segmented with TotalSegmentator 2.18.0
 (Apache-2.0) from "Dataset with segmentations of 117 important anatomical
 structures in 1939 CT images", DOI 10.5281/zenodo.6802613, CC BY 4.0. The masks
-are a derivative work of the volume and inherit CC BY 4.0.
+are a derivative work of the volume and inherit CC BY 4.0. The version is part
+of the credit: 2.18.0 is what produced these masks, and a bare "TotalSegmentator"
+would name the tool rather than the thing that made the files.
 
 **What these masks are, and are not.** One clinical-routine abdominal CT,
 segmented at the model's native 1.5 mm and left on the input grid (333 x 333 x
@@ -120,6 +122,12 @@ loop, which is why the cost table above is about fixture evaluation and not this
   confidence. Nothing here checks the segmentation against a radiologist.
 
 ## Reproducing
+
+Before queueing a batch: one CT volume at 1.5 mm took **178.6 s and 24.85 GB of
+peak resident memory** on 4 CPUs with no GPU. That is per volume, not per batch,
+so ten volumes run one after another cost ten times the time and, if they run at
+once, ten times the memory. It is the number that decides whether a second volume
+is affordable on this box.
 
 ```
 TotalSegmentator -i ct.nii.gz -o masks --task total --roi_subset liver spleen \
