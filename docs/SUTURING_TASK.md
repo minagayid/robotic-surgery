@@ -8,6 +8,14 @@ not built. It now runs.
 python3 sim/mujoco/suture_expert.py --episodes 10
 ```
 
+> **Read this before any thread number in this file.** Until the wound-channel
+> work, the thread had no collisions at all (`contype="0" conaffinity="0"`). Every
+> thread figure recorded before that point - stretch 1.000x, "the thread follows
+> the needle", the segment count - was measured on a chain that could not touch
+> the membrane, the needle or itself. Those numbers are geometric, not physical,
+> and the entries below are annotated where that matters. The thread now collides
+> with the membrane and the needle, and not with itself.
+
 ## What it is
 
 Two instruments on their own trocars, one curved needle, a deformable membrane,
@@ -198,3 +206,63 @@ python3 sim/mujoco/suture_expert.py --no-thread          # without the thread
 python3 sim/mujoco/suture_expert.py --no-tissue          # needle, handover, no membrane
 python3 -m unittest tests.surgical.test_suturing         # 6 tests, under a second
 ```
+
+
+## Test status, and what the suite does not cover
+
+Run with `python3 -m unittest tests.surgical.test_suturing tests.surgical.test_anatomy`
+(the suite is `unittest`, not `pytest`; both files run without extra packages).
+
+Two facts a reader of a green suite would otherwise assume away:
+
+- `test_a_dynamic_tip_with_servos_can_do_the_same_task` runs seeds 705, 700 and
+  701 and holds the worst of the three to the 3.0 mm bound. Measured: 705
+  2.623 mm, 700 2.924 mm, 701 3.659 mm. One of three exceeds the bound, so the
+  bound is not met and the test is an expected failure until the membrane has a
+  real hole. It was 7.374 mm before the thread's collisions were turned on, and
+  that change is what moved it - the thread now drags on the tissue during the
+  drive.
+- The grasp weld is now asserted directly: `tests/surgical/test_suture_weld.py`
+  reads `eq_active[graspA]` at every step of the carry, so a kinematic carry that
+  only looks like a grasp cannot pass. Reverting the activation fix turns both
+  tests in that file red; both runs are in the handover report.
+
+## Where the 7.374 mm entry error comes from
+
+Measured, not inferred. Each grasp now converges before the jaw closes
+(`_close_on_site`: 0.06 mm and 0.03 mm at the two grasps, servo lag 0.07 mm), so
+the error is not a grasp offset any more. It accumulates during the drive phase,
+where the needle is carried by a welded tip that lags its command and the arc is
+commanded rather than solved. The next measurement is the commanded against the
+actual needle centre at the instant of puncture.
+
+
+## The wound channel and thread collisions
+
+The thread used to have no collisions at all (`contype="0" conaffinity="0"`), which
+made every thread number in this file a geometric one: the chain followed the
+needle and could not touch anything. It now collides with the membrane and the
+needle and not with itself - a capsule chain that collides with its own neighbours
+fights every contact it makes - using separate collision bits for needle, thread
+and membrane. `flexcomp` does not accept `contype`/`conaffinity`, so the
+membrane's bits are set on the compiled model.
+
+The channel is what lets the thread through. The membrane is a pinned grid with no
+cut in it, so a thread that collides with it can only lie on top. When the needle
+crosses the membrane the entry point is recorded, and thread segments within
+3.0 mm of that axis and 8.0 mm of the membrane plane lose their collision bits for
+as long as they are inside it. Every other segment keeps them and still rests on
+the tissue.
+
+Measured, seed 700, dynamic tips: the deepest thread reaches 23.0 mm below the
+membrane plane, and the episode completes with a bite depth of 25.6 mm. The
+channel itself caught no segments at the final state (`channel_segments = 0`),
+which is the part that is not finished: the thread gets below the membrane without
+the channel having to hold it open, because the membrane is a 5x5 grid at 6 mm
+spacing and the thread can pass between vertices. So the channel is built and
+measured but not yet the thing doing the work.
+
+What is still not modelled: the mesh is not cut. The channel is a collision
+region, not a hole, and the membrane's deformation at the puncture stands in for
+tissue being pushed aside. A thread pulled through a real membrane would carry
+friction and would draw tissue with it; neither is in the model.
