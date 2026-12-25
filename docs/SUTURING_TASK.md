@@ -1,0 +1,105 @@
+# The two-instrument suturing task
+
+Written 2026-12-25 from a run of the code in this tree. This is the task
+`docs/MUJOCO_PORT.md` named as the reason for the MuJoCo port and reported as
+not built. It now runs.
+
+```
+python3 sim/mujoco/suture_expert.py --episodes 10
+```
+
+## What it is
+
+Two instruments on their own trocars, one curved needle, a deformable membrane,
+and a thread. The sequence is the one a surgeon's hands perform: the first
+instrument takes the needle by its tail, lifts it out of the tray, carries it to
+a handover point, the second instrument takes it by the middle, the first lets go,
+and the second rolls the needle so its tip sweeps down through the membrane.
+
+| | |
+|---|---|
+| Instruments | 2, each a kinematic remote-centre-of-motion tool with its own trocar, 240 Hz physics, 50 Hz control |
+| Needle | rigid arc of 8 mm radius, 90 degrees, 7 capsule segments, 1.2 g, two grasp sites |
+| Membrane | `flexcomp` 5 x 5 grid, 24 x 24 mm, 0.3 mm thick, pinned border, 3 g |
+| Thread | 18 capsule segments of 4 mm on ball joints, hanging from the needle's tail |
+| Reach | the instrument's cone limits (1.1 rad yaw, 0.9 rad pitch) are enforced on every commanded pose |
+
+## What it scores
+
+Ten seeded episodes, the scripted expert, all of it in this repository:
+
+| | |
+|---|---|
+| Complete (needle through the membrane, 1.5 mm minimum bite) | 10 / 10 |
+| Handover (second instrument holds it, first does not) | 10 / 10 |
+| Puncture | 10 / 10 |
+| Median steps | 323 (6.5 s of simulated time) |
+| Entry point error, mean and worst | 0.725 mm |
+| Bite depth below the membrane | 2.0 mm |
+| Maximum remote-centre-of-motion error | 0.00e+00 mm |
+| Membrane deformation at the puncture | 4.5 mm |
+| Thread stretch at the end | 1.000 x rest length |
+| Wall clock | 10 episodes in 1.8 s |
+
+Two of those numbers deserve suspicion rather than pride.
+
+The **entry error is identical across seeds** because the expert recomputes each
+grasp site from the needle's actual pose, so a needle that starts 1.5 mm off
+still gets grasped and still enters at the same point. The number measures the
+geometry of the drive, not robustness to a mis-placed needle. A policy that had
+to find the needle would show a spread here; this one does not.
+
+The **remote-centre error is zero by construction**, not by achievement. The tip
+is placed by the same analytic cone kinematics the PyBullet environment commands,
+so the shaft axis always passes through the trocar. It says the clamp works; it
+says nothing about a real mechanism's stiffness.
+
+## What it does not model
+
+This is the part that matters more than the table.
+
+* **The needle's pose is prescribed, not force-driven.** It is carried by the
+  holding instrument the way the block task carries its block: its pose is
+  written from the tool each substep. The membrane deforms under it, but the
+  needle cannot be pushed back by the membrane, so **no puncture force is
+  measured** and the tissue cannot refuse the needle. A force-transmitting grasp
+  is the next real step, and it needs the weld constraint wired to a body whose
+  pose is commanded rather than a mocap body, which is a different instrument
+  model.
+* **The membrane is a membrane.** A pinned elastic grid has no cut, no layers, no
+  wound channel, no bleeding and no suture retention. Puncturing it is not a
+  clinical result and nothing here predicts one.
+* **There is no exit, no second bite and no knot.** A throw needs two tissue
+  bites, apposition and a knot; those need a wound channel and a thread friction
+  law this repository does not have. What is measured is one puncture and a bite
+  depth.
+* **The thread does not touch anything.** Its segments carry `contype="0"` and
+  `conaffinity="0"`, so it follows the needle through the puncture without
+  colliding with the membrane or with itself. Its friction, its bending stiffness
+  and its tendency to pull the needle are not simulated. Its length is preserved
+  by the joint chain, and the reported stretch is the check that the chain did
+  not come apart.
+* **The wrist is commanded.** Orientation is set by the controller. Torque
+  limits, cable slack, the real range of a wrist and the cost of rolling a
+  loaded instrument are absent, so no number here is a claim about what an
+  instrument can do.
+* **The expert is scripted, not learned.** It is a fixed sequence of poses. It
+  proves the task is executable and scorable; it says nothing about whether a
+  policy can learn it, and no learning result is reported.
+
+## What the next step is
+
+Wire the grasp to a real constraint so contact forces travel back through the
+instrument, and give the membrane a wound channel so a thread can be pulled
+through it. Those two changes turn a puncture into a throw. Everything else -
+the handover, the geometry, the scoring - is already in place and does not need
+to change.
+
+## Reproducing
+
+```
+python3 sim/mujoco/suture_expert.py --episodes 10        # the table above
+python3 sim/mujoco/suture_expert.py --no-thread          # without the thread
+python3 sim/mujoco/suture_expert.py --no-tissue          # needle, handover, no membrane
+python3 -m unittest tests.surgical.test_suturing         # 6 tests, under a second
+```

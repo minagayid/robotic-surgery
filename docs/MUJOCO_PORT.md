@@ -124,8 +124,13 @@ commanded analytic axis rather than the body's actual axis, and it is withdrawn.
   tissue, force or camera feedback.
 - The comparison is against this repository's own PyBullet numbers, not against any
   published benchmark.
-- The suturing task the port exists for has not been built yet. Until it is, the port
-  has reproduced an existing result and added no new capability.
+- The suturing task the port exists for was built on 2026-12-25
+  (`sim/mujoco/suture_env.py`, `suture_expert.py`, `docs/SUTURING_TASK.md`): two
+  instruments, a needle, a handover, a deformable membrane and a thread, 10 of 10
+  seeded episodes complete at 0.725 mm entry error. It is a puncture and a bite
+  depth, not a throw: the needle's pose is prescribed so it carries no force, the
+  membrane has no wound channel, and there is no exit, second bite or knot. Those
+  are named in that document rather than implied here.
 
 ## How to check it
 

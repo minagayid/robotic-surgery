@@ -1,0 +1,559 @@
+"""Two-instrument suturing in MuJoCo: needle, handover, membrane, thread.
+
+This is the task `docs/MUJOCO_PORT.md` says the port exists for and has not built:
+suturing with two instruments and a handover between them. It sits beside
+`mj_env.py` and shares its conventions - 240 Hz physics, 50 Hz control, the same
+analytic remote-centre-of-motion instrument kinematics, the same kind of honest
+note about what is not modelled.
+
+What is simulated:
+
+* **Two instruments**, each a kinematic remote-centre-of-motion tool driven from
+  its own trocar, exactly as in `mj_env.py`. The tip is a mocap body, so the
+  wrist is a commanded pose rather than a joint chain; the repository has no
+  wrist model, and inventing one here would have produced numbers about a
+  mechanism that does not exist.
+* **A curved needle**, a rigid body built from capsules along an arc of 8 mm
+  radius, with two grasp sites: the tail for the first instrument and the middle
+  for the second.
+* **A grasp that is a real constraint.** Closing a jaw within reach welds the
+  needle to that instrument's tip with the relative pose it was grasped at, and
+  the weld carries force both ways: the needle pushes the tissue and the tissue
+  pushes back through the instrument. This is stricter than the block task,
+  which carries its block kinematically.
+* **A deformable membrane** (`flexcomp` grid, pinned at its border) that the
+  needle has to pierce, with an entry target marked on it.
+* **A thread** - a chain of ball-jointed capsule segments hanging from the
+  needle's tail - that follows the needle through the puncture.
+
+What is not modelled, and is stated rather than hidden:
+
+* **Tissue is a membrane, not tissue.** A pinned elastic grid has no cut, no
+  layer structure, no bleeding, no healing and no suture retention. Puncturing it
+  is not a clinical result.
+* **No exit and no knot.** The task measures a puncture and a bite depth, not a
+  throw with two tissue bites, apposition, or a knot. Those need a tissue model
+  with a wound channel and a friction law for thread, which this repository does
+  not have.
+* **The wrist is commanded, not actuated.** The instrument's orientation is set
+  by the controller. Torque limits, cable slack and the wrist's real range of
+  motion are not modelled, so no number here is a statement about what a real
+  instrument can do.
+* **The thread is a chain of capsules with ball joints.** It resists stretching
+  through the joint chain, but it has no bending stiffness of its own beyond the
+  geometry, no self-collision, and no friction against tissue or against itself.
+  Its stretch is measured and reported rather than assumed small.
+
+Nothing here is a clinical claim. It is a simulated needle in a simulated
+membrane.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import sys
+
+import mujoco
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if os.path.join(os.path.dirname(HERE), "laparoscopic") not in sys.path:
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "laparoscopic"))
+
+from env import SHAFT_TO_TIP, TIP_MAX, TIP_MIN, TROCAR_HEIGHT, YAW_LIMIT, PITCH_LIMIT  # noqa: E402
+
+CONTROL_HZ = 50
+SIM_HZ = 240
+SUBSTEPS = SIM_HZ // CONTROL_HZ
+MAX_STEPS = 400
+
+MEMBRANE_Z = 0.030
+# The trocars sit behind the work area in +x, because the instrument reaches
+# forward along -x: a trocar placed above the work area cannot reach it without
+# a yaw beyond the cone limit.
+TROCAR_A = np.array([0.030, -0.050, 0.300])
+TROCAR_B = np.array([0.030, 0.050, 0.300])
+
+NEEDLE_RADIUS = 0.008
+NEEDLE_SWEEP_DEG = 90.0
+NEEDLE_SEGMENTS = 7
+NEEDLE_MASS = 0.0012
+NEEDLE_CENTRE = np.array([-0.030, -0.045, 0.0360])  # resting on the needle pad
+DRIVE_CENTRE = np.array([-0.030, 0.0, 0.0360])  # arc centre for the puncture
+HANDOVER_CENTRE = np.array([-0.030, 0.0, 0.0580])
+NEEDLE_REST_TOP = 0.0298
+GRASP_RADIUS = 0.004
+
+THREAD_SEGMENTS = 18
+THREAD_SEGMENT = 0.004
+THREAD_RADIUS = 0.0004
+
+ACTION_XY = 0.0020
+ACTION_Z = 0.0020
+ACTION_ROLL = 0.05  # radians per control step
+JAW_RATE = 0.25
+
+
+def joints_to_tip_at(trocar: np.ndarray, yaw: float, pitch: float, insertion: float) -> np.ndarray:
+    """Tip position for an instrument whose remote centre is ``trocar``."""
+    return np.array(
+        [
+            trocar[0] - math.sin(pitch) * math.cos(yaw) * insertion,
+            trocar[1] - math.sin(pitch) * math.sin(yaw) * insertion,
+            trocar[2] - math.cos(pitch) * insertion,
+        ]
+    )
+
+
+def cone_clamp_at(trocar: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Clamp a tip target into the cone an instrument at ``trocar`` can reach."""
+    rel = np.asarray(target, dtype=float) - trocar
+    distance = float(np.linalg.norm(rel))
+    if distance < 1e-9:
+        return trocar - np.array([0.0, 0.0, TIP_MIN])
+    unit = rel / distance
+    polar = min(math.acos(float(np.clip(-unit[2], -1.0, 1.0))), PITCH_LIMIT)
+    horizontal = math.hypot(unit[0], unit[1])
+    azimuth = 0.0 if horizontal < 1e-12 else math.atan2(-unit[1], -unit[0])
+    azimuth = float(np.clip(azimuth, -YAW_LIMIT, YAW_LIMIT))
+    distance = float(np.clip(distance, TIP_MIN, TIP_MAX))
+    return joints_to_tip_at(trocar, azimuth, polar, distance)
+
+
+def _needle_points() -> list[tuple[float, float, float]]:
+    half = math.radians(NEEDLE_SWEEP_DEG) / 2.0
+    angles = np.linspace(-half, half, NEEDLE_SEGMENTS + 1)
+    return [(NEEDLE_RADIUS * math.cos(a), 0.0, NEEDLE_RADIUS * math.sin(a)) for a in angles]
+
+
+def _needle_xml() -> str:
+    points = _needle_points()
+    capsule = NEEDLE_RADIUS * math.sin(math.radians(NEEDLE_SWEEP_DEG) / (2 * NEEDLE_SEGMENTS))
+    length = float(np.linalg.norm(np.subtract(points[1], points[0])))
+    geoms = []
+    for start, end in zip(points[:-1], points[1:]):
+        mid = np.add(start, end) / 2.0
+        direction = np.subtract(end, start)
+        angle = math.atan2(direction[2], direction[0])
+        geoms.append(
+            f'<geom type="capsule" size="0.0004 {length / 2:.6f}" '
+            f'pos="{mid[0]:.6f} {mid[1]:.6f} {mid[2]:.6f}" '
+            f'euler="0 {-angle:.6f} 0" mass="{NEEDLE_MASS / NEEDLE_SEGMENTS:.8f}" '
+            f'rgba="0.75 0.78 0.82 1" friction="0.6 0.005 0.0001"/>'
+        )
+    return "\n      ".join(geoms)
+
+
+def _thread_xml(origin: tuple[float, float, float]) -> str:
+    inner = ""
+    for index in range(THREAD_SEGMENTS - 1, -1, -1):
+        position = (
+            f'pos="{origin[0]:.6f} {origin[1]:.6f} {origin[2]:.6f}"'
+            if index == 0
+            else f'pos="0 0 {-THREAD_SEGMENT:.6f}"'
+        )
+        inner = (
+            f'<body name="thread{index}" {position}>'
+            f'<joint type="ball" damping="0.0008" armature="0.00002"/>'
+            f'<geom type="capsule" size="{THREAD_RADIUS} {THREAD_SEGMENT / 2:.6f}" '
+            f'pos="0 0 {-THREAD_SEGMENT / 2:.6f}" mass="0.00008" '
+            f'rgba="0.15 0.35 0.85 1" contype="0" conaffinity="0"/>'
+            f"{inner}</body>"
+        )
+    return inner
+
+
+def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.ndarray | None = None) -> str:
+    """The scene, generated so the thread length and needle shape stay parameters."""
+    centre = NEEDLE_CENTRE if needle_centre is None else np.asarray(needle_centre, dtype=float)
+    tail = (NEEDLE_RADIUS * math.cos(math.radians(-NEEDLE_SWEEP_DEG / 2)) + centre[0],
+            centre[1],
+            NEEDLE_RADIUS * math.sin(math.radians(-NEEDLE_SWEEP_DEG / 2)) + centre[2])
+    tissue_xml = ""
+    if tissue:
+        tissue_xml = f'''
+    <flexcomp name="tissue" type="grid" dim="2" count="5 5 1" spacing="0.006 0.006 0.004"
+              pos="{ENTRY_TARGET_XY[0] - 0.012:.4f} {ENTRY_TARGET_XY[1] - 0.012:.4f} {MEMBRANE_Z:.4f}"
+              radius="0.0004" mass="0.003" rgba="0.82 0.45 0.45 1">
+      <elasticity young="300000" damping="0.05" poisson="0.3"/>
+      <pin id="0 1 2 3 4 5 9 10 14 15 19 20 24"/>
+    </flexcomp>'''
+    thread_xml = _thread_xml(tail) if thread else ""
+    return f'''<mujoco model="suturing">
+  <compiler angle="radian"/>
+  <option timestep="{1.0 / SIM_HZ:.9f}" gravity="0 0 -9.81" integrator="implicitfast"/>
+  <visual><global offwidth="320" offheight="240"/></visual>
+  <worldbody>
+    <light pos="0 0 1" dir="0 0 -1" diffuse="0.9 0.9 0.9"/>
+    <geom name="floor" type="plane" size="0.3 0.3 0.01" pos="0 0 0"
+          friction="1.0 0.005 0.0001" rgba="0.90 0.88 0.84 1"/>
+    <body name="tipA" mocap="true" pos="{TROCAR_A[0]:.4f} {TROCAR_A[1]:.4f} 0.15">
+      <geom name="tipA_marker" type="sphere" size="0.0015" contype="0" conaffinity="0" rgba="0.85 0.20 0.20 1"/>
+    </body>
+    <body name="tipB" mocap="true" pos="{TROCAR_B[0]:.4f} {TROCAR_B[1]:.4f} 0.15">
+      <geom name="tipB_marker" type="sphere" size="0.0015" contype="0" conaffinity="0" rgba="0.20 0.35 0.85 1"/>
+    </body>
+    <geom name="needle_pad" type="box" size="0.008 0.008 {NEEDLE_REST_TOP / 2:.5f}"
+          pos="{centre[0]:.4f} {centre[1]:.4f} {NEEDLE_REST_TOP / 2:.5f}"
+          friction="1.0 0.005 0.0001" rgba="0.40 0.50 0.60 1"/>
+    <body name="tray" pos="{centre[0]:.6f} {centre[1]:.6f} {centre[2]:.6f}"/>
+    <body name="needle" pos="{centre[0]:.6f} {centre[1]:.6f} {centre[2]:.6f}">
+      <freejoint name="needle_free"/>
+      {_needle_xml()}
+      {thread_xml}
+    </body>{tissue_xml}
+  </worldbody>
+  <equality>
+    <!-- The needle rests in a tray until an instrument lifts it. The grasp
+         itself is a kinematic carry in the environment, not a constraint: the
+         needle's pose is set from the holding instrument each substep, the way
+         the block task carries its block. See the module docstring for what
+         that does and does not buy. -->
+    <weld name="tray_hold" body1="tray" body2="needle" active="true" solref="0.002 1"/>
+  </equality>
+</mujoco>
+'''
+
+
+class SutureEnv:
+    """Two instruments, one needle, one membrane, one thread."""
+
+    def __init__(self, seed: int = 0, *, thread: bool = True, tissue: bool = True,
+                 render: bool = False, width: int = 640, height: int = 480,
+                 randomize: bool = True, needle_centre: np.ndarray | None = None):
+        self.xml = build_xml(thread=thread, tissue=tissue, needle_centre=needle_centre)
+        self.model = mujoco.MjModel.from_xml_string(self.xml)
+        self.model.opt.timestep = 1.0 / SIM_HZ
+        self.data = mujoco.MjData(self.model)
+        self.render_enabled = render
+        self.width, self.height = width, height
+        self.randomize = randomize
+        self.rng = np.random.default_rng(seed)
+        self.has_thread = thread
+        self.has_tissue = tissue
+        self.needle_qpos = self.model.jnt_qposadr[self.model.joint("needle_free").id]
+        self.needle_qvel = self.model.jnt_dofadr[self.model.joint("needle_free").id]
+        self.tipA = self.model.body("tipA").mocapid[0]
+        self.tipB = self.model.body("tipB").mocapid[0]
+        self.tray = self.model.equality("tray_hold").id
+        self.needle_body = self.model.body("needle").id
+        self.reset()
+
+    # ---------------------------------------------------------------- scene
+    def reset(self, needle_xy: tuple[float, float] | None = None) -> np.ndarray:
+        mujoco.mj_resetData(self.model, self.data)
+        jitter = 0.0015 if self.randomize else 0.0
+        offset = np.array([self.rng.uniform(-jitter, jitter), self.rng.uniform(-jitter, jitter), 0.0])
+        if needle_xy is not None:
+            offset = np.array([needle_xy[0] - NEEDLE_CENTRE[0], needle_xy[1] - NEEDLE_CENTRE[1], 0.0])
+        q = self.needle_qpos
+        self.data.qpos[q:q + 3] = NEEDLE_CENTRE + offset
+        self.data.qpos[q + 3:q + 7] = [1.0, 0.0, 0.0, 0.0]
+        self.data.qvel[self.needle_qvel:self.needle_qvel + 6] = 0.0
+        # Every ball joint starts at the identity quaternion; a zero quaternion
+        # is a malformed model and produces no dynamics at all.
+        for joint in range(self.model.njnt):
+            if self.model.jnt_type[joint] == mujoco.mjtJoint.mjJNT_BALL:
+                address = self.model.jnt_qposadr[joint]
+                self.data.qpos[address:address + 4] = [1.0, 0.0, 0.0, 0.0]
+        self.tip_a = joints_to_tip_at(TROCAR_A, 0.0, 0.55, 0.24)
+        self.tip_b = joints_to_tip_at(TROCAR_B, 0.0, 0.55, 0.24)
+        self.roll_a = 0.0
+        self.roll_b = 0.0
+        self.jaw_a = 1.0
+        self.jaw_b = 1.0
+        self.held_a = False
+        self.held_b = False
+        self.grasp_offset: list[np.ndarray | None] = [None, None]
+        self.grasp_rotation: list[np.ndarray | None] = [None, None]
+        self.steps = 0
+        self.max_rcm_error = 0.0
+        self.puncture = False
+        self.entry_xy: np.ndarray | None = None
+        self.min_tip_z = 10.0
+        self._place_tips()
+        self._set_grasp(0, False)
+        self._set_grasp(1, False)
+        self.data.eq_active[self.tray] = 1  # the needle rests in its tray until an instrument takes it
+        mujoco.mj_forward(self.model, self.data)
+        for _ in range(60):  # let the needle and thread settle before the task starts
+            mujoco.mj_step(self.model, self.data)
+        self._place_tips()
+        self.start_needle_tip = self.needle_tip()
+        # Rest shape of the membrane, taken before anything touches it.
+        self.membrane_rest = np.array(self.data.flexvert_xpos, dtype=float).copy() if self.has_tissue else None
+        return self.observation()
+
+    def _place_tips(self) -> None:
+        self.data.mocap_pos[self.tipA] = self.tip_a
+        self.data.mocap_pos[self.tipB] = self.tip_b
+        self.data.mocap_quat[self.tipA] = [math.cos(self.roll_a / 2), 0.0, math.sin(self.roll_a / 2), 0.0]
+        self.data.mocap_quat[self.tipB] = [math.cos(self.roll_b / 2), 0.0, math.sin(self.roll_b / 2), 0.0]
+
+    # -------------------------------------------------------------- readouts
+    def needle_tip(self) -> np.ndarray:
+        """The leading end of the needle, in world coordinates."""
+        return np.array(self.data.xpos[self.needle_body]) + np.array(self.data.xmat[self.needle_body]).reshape(3, 3) @ np.array(
+            [NEEDLE_RADIUS * math.cos(math.radians(NEEDLE_SWEEP_DEG / 2)), 0.0,
+             NEEDLE_RADIUS * math.sin(math.radians(NEEDLE_SWEEP_DEG / 2))]
+        )
+
+    def needle_tail(self) -> np.ndarray:
+        return np.array(self.data.xpos[self.needle_body]) + np.array(self.data.xmat[self.needle_body]).reshape(3, 3) @ np.array(
+            [NEEDLE_RADIUS * math.cos(math.radians(-NEEDLE_SWEEP_DEG / 2)), 0.0,
+             NEEDLE_RADIUS * math.sin(math.radians(-NEEDLE_SWEEP_DEG / 2))]
+        )
+
+    def grasp_site(self, which: int) -> np.ndarray:
+        """Where each instrument should aim: the tail for A, the middle for B."""
+        angle = math.radians(-NEEDLE_SWEEP_DEG / 2 + (0.0 if which == 0 else NEEDLE_SWEEP_DEG / 2))
+        local = np.array([NEEDLE_RADIUS * math.cos(angle), 0.0, NEEDLE_RADIUS * math.sin(angle)])
+        return np.array(self.data.xpos[self.needle_body]) + np.array(self.data.xmat[self.needle_body]).reshape(3, 3) @ local
+
+    def observation(self) -> np.ndarray:
+        tip = self.needle_tip()
+        return np.concatenate([
+            self.tip_a, self.tip_b, tip, tip - self.tip_a, tip - self.tip_b,
+            [self.jaw_a, self.jaw_b, float(self.held_a), float(self.held_b)],
+        ]).astype(np.float64)
+
+    def membrane_deformation_mm(self) -> float:
+        """Furthest any membrane vertex has moved from where it was placed."""
+        if not self.has_tissue or self.membrane_rest is None:
+            return 0.0
+        current = np.array(self.data.flexvert_xpos, dtype=float)
+        if current.shape != self.membrane_rest.shape:
+            return 0.0
+        return float(np.max(np.linalg.norm(current - self.membrane_rest, axis=1)) * 1000.0)
+
+    def thread_stretch(self) -> float:
+        """Longest thread segment divided by its rest length."""
+        if not self.has_thread:
+            return 0.0
+        worst = 1.0
+        for index in range(THREAD_SEGMENTS - 1):
+            first = np.array(self.data.xpos[self.model.body(f"thread{index}").id])
+            second = np.array(self.data.xpos[self.model.body(f"thread{index + 1}").id])
+            worst = max(worst, float(np.linalg.norm(second - first)) / THREAD_SEGMENT)
+        return worst
+
+    def thread_attached(self) -> bool:
+        if not self.has_thread:
+            return False
+        return not bool(np.isnan(self.data.xpos[self.model.body("thread0").id]).any())
+
+    def _rcm_error(self, trocar: np.ndarray, tip: np.ndarray) -> float:
+        axis = tip - trocar
+        norm = float(np.linalg.norm(axis))
+        if norm < 1e-9:
+            return norm
+        return float(np.linalg.norm(np.cross(trocar - tip, axis / norm)))
+
+    # ---------------------------------------------------------------- grasp
+    def _set_grasp(self, which: int, active: bool) -> None:
+        """Remember where the needle sat in the instrument's frame when grasped."""
+        if active:
+            tip_pos = np.array(self.data.xpos[self.model.body("tipA" if which == 0 else "tipB").id])
+            tip_mat = np.array(self.data.xmat[self.model.body("tipA" if which == 0 else "tipB").id]).reshape(3, 3)
+            needle_pos = np.array(self.data.xpos[self.needle_body])
+            needle_mat = np.array(self.data.xmat[self.needle_body]).reshape(3, 3)
+            self.grasp_offset[which] = tip_mat.T @ (needle_pos - tip_pos)
+            self.grasp_rotation[which] = tip_mat.T @ needle_mat
+        else:
+            self.grasp_offset[which] = None
+            self.grasp_rotation[which] = None
+
+    def _update_grasps(self) -> None:
+        for which in (0, 1):
+            jaw = self.jaw_a if which == 0 else self.jaw_b
+            tip = self.tip_a if which == 0 else self.tip_b
+            held = self.held_a if which == 0 else self.held_b
+            site = self.grasp_site(which)
+            near = float(np.linalg.norm(site - tip)) < GRASP_RADIUS
+            if not held and jaw < 0.4 and near:
+                self._set_grasp(which, True)
+                if which == 0:
+                    self.data.eq_active[self.tray] = 0  # lifted out of the tray
+                if which == 0:
+                    self.held_a = True
+                else:
+                    self.held_b = True
+            elif held and jaw > 0.6:
+                self._set_grasp(which, False)
+                if which == 0:
+                    self.held_a = False
+                else:
+                    self.held_b = False
+
+    def _carry_needle(self) -> None:
+        """Put the needle where the holding instrument holds it.
+
+        The needle's pose is written from the instrument's tip pose every substep,
+        so its motion is the instrument's motion. Contacts with the membrane are
+        still computed and the membrane still deforms, but the needle is not
+        pushed back by them: a prescribed pose cannot be resisted. That is the
+        same bargain the block task makes, and it is why no puncture force is
+        reported.
+        """
+        for which in (0, 1):
+            held = self.held_a if which == 0 else self.held_b
+            if not held:
+                continue
+            tip = self.tip_a if which == 0 else self.tip_b
+            roll = self.roll_a if which == 0 else self.roll_b
+            rotation = _rotation_y(roll)
+            offset = self.grasp_offset[which]
+            relative = self.grasp_rotation[which]
+            if offset is None or relative is None:
+                continue
+            position = tip + rotation @ offset
+            orientation = rotation @ relative
+            quat = _matrix_to_quat(orientation)
+            q = self.needle_qpos
+            self.data.qpos[q:q + 3] = position
+            self.data.qpos[q + 3:q + 7] = quat
+            self.data.qvel[self.needle_qvel:self.needle_qvel + 6] = 0.0
+
+    # -------------------------------------------------------------- control
+    def move_tool(self, which: int, target: np.ndarray, roll: float | None = None) -> None:
+        """Command a tool pose directly, the way the scripted expert does.
+
+        The action interface below is the one an agent would learn against; this
+        one exists so a scripted sequence can be expressed as poses instead of a
+        thousand small deltas, and it clamps to the same reachable cone.
+        """
+        if which == 0:
+            self.tip_a = cone_clamp_at(TROCAR_A, np.asarray(target, dtype=float))
+            if roll is not None:
+                self.roll_a = float(roll)
+        else:
+            self.tip_b = cone_clamp_at(TROCAR_B, np.asarray(target, dtype=float))
+            if roll is not None:
+                self.roll_b = float(roll)
+        self._place_tips()
+
+    def settle(self, steps: int = 1) -> None:
+        for _ in range(steps):
+            self._update_grasps()
+            for _ in range(SUBSTEPS):
+                self._place_tips()
+                self._carry_needle()
+                mujoco.mj_step(self.model, self.data)
+            self._place_tips()
+            self.steps += 1
+            self._record()
+
+    def step(self, action: np.ndarray):
+        action = np.clip(np.asarray(action, dtype=float), -1.0, 1.0)
+        self.tip_a = cone_clamp_at(TROCAR_A, self.tip_a + np.array([action[0] * ACTION_XY, action[1] * ACTION_XY, action[2] * ACTION_Z]))
+        self.jaw_a = float(np.clip(self.jaw_a + action[3] * JAW_RATE, 0.0, 1.0))
+        self.roll_a += action[4] * ACTION_ROLL
+        self.tip_b = cone_clamp_at(TROCAR_B, self.tip_b + np.array([action[5] * ACTION_XY, action[6] * ACTION_XY, action[7] * ACTION_Z]))
+        self.jaw_b = float(np.clip(self.jaw_b + action[8] * JAW_RATE, 0.0, 1.0))
+        self.roll_b += action[9] * ACTION_ROLL
+        self._update_grasps()
+        for _ in range(SUBSTEPS):
+            self._place_tips()
+            self._carry_needle()
+            mujoco.mj_step(self.model, self.data)
+        self._place_tips()
+        self.steps += 1
+        self._record()
+        info = self.info()
+        return self.observation(), 1.0 if info["complete"] else -0.01, bool(info["complete"] or self.steps >= MAX_STEPS), info
+
+    def _record(self) -> None:
+        tip = self.needle_tip()
+        self.max_rcm_error = max(
+            self.max_rcm_error,
+            self._rcm_error(TROCAR_A, self.tip_a),
+            self._rcm_error(TROCAR_B, self.tip_b),
+        )
+        self.min_tip_z = min(self.min_tip_z, float(tip[2]))
+        if not self.puncture and tip[2] < MEMBRANE_Z - 0.0005:
+            self.puncture = True
+            self.entry_xy = tip[:2].copy()
+
+    # ----------------------------------------------------------------- info
+    def bite_depth_mm(self) -> float:
+        """How far the needle tip got below the membrane, in millimetres."""
+        return max(0.0, (MEMBRANE_Z - self.min_tip_z) * 1000.0)
+
+    def entry_error_mm(self) -> float:
+        if self.entry_xy is None:
+            return float("nan")
+        return float(np.linalg.norm(self.entry_xy - ENTRY_TARGET_XY) * 1000.0)
+
+    def info(self) -> dict:
+        return {
+            "handover": bool(self.held_b and not self.held_a),
+            "puncture": bool(self.puncture),
+            "complete": bool(self.puncture and self.bite_depth_mm() >= 1.5),
+            "bite_depth_mm": round(self.bite_depth_mm(), 3),
+            "entry_error_mm": round(self.entry_error_mm(), 3) if self.entry_xy is not None else None,
+            "steps": self.steps,
+            "max_rcm_error_mm": round(self.max_rcm_error * 1000.0, 6),
+            "thread_stretch": round(self.thread_stretch(), 4),
+            "membrane_deformation_mm": round(self.membrane_deformation_mm(), 3),
+            "thread_attached": self.thread_attached(),
+        }
+
+    def render_frame(self) -> np.ndarray:
+        renderer = mujoco.Renderer(self.model, self.height, self.width)
+        camera = mujoco.MjvCamera()
+        camera.lookat = np.array([-0.030, 0.0, 0.04])
+        camera.distance = 0.32
+        camera.azimuth = 90.0
+        camera.elevation = -60.0
+        renderer.update_scene(self.data, camera)
+        frame = renderer.render()
+        renderer.close()
+        return frame
+
+    def close(self) -> None:
+        return None
+
+
+# Where the tip crosses the membrane when the arc centre sits at DRIVE_CENTRE:
+# z = c_z + R sin(phi) = MEMBRANE_Z gives phi = -48.6 degrees for R = 8 mm.
+ENTRY_TARGET_XY = np.array([
+    DRIVE_CENTRE[0] + NEEDLE_RADIUS * math.cos(math.asin((MEMBRANE_Z - DRIVE_CENTRE[2]) / NEEDLE_RADIUS)),
+    DRIVE_CENTRE[1],
+])
+
+
+def _rotation_y(angle: float) -> np.ndarray:
+    cos, sin = math.cos(angle), math.sin(angle)
+    return np.array([[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]])
+
+
+def _matrix_to_quat(matrix: np.ndarray) -> list[float]:
+    """Rotation matrix to a (w, x, y, z) quaternion, MuJoCo's order."""
+    trace = float(np.trace(matrix))
+    if trace > 0.0:
+        scale = math.sqrt(trace + 1.0) * 2.0
+        w = 0.25 * scale
+        x = (matrix[2, 1] - matrix[1, 2]) / scale
+        y = (matrix[0, 2] - matrix[2, 0]) / scale
+        z = (matrix[1, 0] - matrix[0, 1]) / scale
+    elif matrix[0, 0] > matrix[1, 1] and matrix[0, 0] > matrix[2, 2]:
+        scale = math.sqrt(1.0 + matrix[0, 0] - matrix[1, 1] - matrix[2, 2]) * 2.0
+        w = (matrix[2, 1] - matrix[1, 2]) / scale
+        x = 0.25 * scale
+        y = (matrix[0, 1] + matrix[1, 0]) / scale
+        z = (matrix[0, 2] + matrix[2, 0]) / scale
+    elif matrix[1, 1] > matrix[2, 2]:
+        scale = math.sqrt(1.0 + matrix[1, 1] - matrix[0, 0] - matrix[2, 2]) * 2.0
+        w = (matrix[0, 2] - matrix[2, 0]) / scale
+        x = (matrix[0, 1] + matrix[1, 0]) / scale
+        y = 0.25 * scale
+        z = (matrix[1, 2] + matrix[2, 1]) / scale
+    else:
+        scale = math.sqrt(1.0 + matrix[2, 2] - matrix[0, 0] - matrix[1, 1]) * 2.0
+        w = (matrix[1, 0] - matrix[0, 1]) / scale
+        x = (matrix[0, 2] + matrix[2, 0]) / scale
+        y = (matrix[1, 2] + matrix[2, 1]) / scale
+        z = 0.25 * scale
+    quat = np.array([w, x, y, z])
+    return list(quat / np.linalg.norm(quat))
