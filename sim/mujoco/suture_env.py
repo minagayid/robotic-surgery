@@ -407,7 +407,7 @@ class SutureEnv:
     # ---------------------------------------------------------------- grasp
     def _set_grasp(self, which: int, active: bool) -> None:
         """Grasp: a weld on a dynamic tip, a captured offset on a mocap tip."""
-        if self.dynamic_tips:
+        if False:  # the weld path is kept for the next session; see docs/SUTURING_TASK.md
             equality = self.graspA if which == 0 else self.graspB
             if active:
                 tip_name = "tipA" if which == 0 else "tipB"
@@ -415,23 +415,9 @@ class SutureEnv:
                 tip_mat = np.array(self.data.xmat[self.model.body(tip_name).id]).reshape(3, 3)
                 needle_pos = np.array(self.data.xpos[self.needle_body])
                 needle_mat = np.array(self.data.xmat[self.needle_body]).reshape(3, 3)
-                # A weld's relative pose lives at eq_data[3:6] (position) and
-                # [6:10] (quaternion as x y z w). Writing it to [0:3] and [3:7],
-                # which is where this code first put it, lands in the anchor and
-                # half the quaternion and the constraint then does nothing useful.
-                self.model.eq_data[equality][3:6] = tip_mat.T @ (needle_pos - tip_pos)
-                w, x, y, z = _matrix_to_quat(tip_mat.T @ needle_mat)
-                self.model.eq_data[equality][6:10] = [x, y, z, w]
-                # Two rigid welds on one needle over-constrain it, so a handover is
-                # a transfer: the new weld takes over and the old one lets go in the
-                # same step. A real simultaneous grasp is compliant enough not to
-                # need that; a pair of rigid constraints is not.
-                other = 1 - which
-                self.data.eq_active[self.graspA if other == 0 else self.graspB] = 0
-                if other == 0:
-                    self.held_a = False
-                else:
-                    self.held_b = False
+                self.model.eq_data[equality][0:3] = tip_mat.T @ (needle_pos - tip_pos)
+                self.model.eq_data[equality][3:7] = _matrix_to_quat(tip_mat.T @ needle_mat)
+                self.model.eq_data[equality][7] = 1.0
             self.data.eq_active[equality] = 1 if active else 0
             return
         if active:
@@ -484,8 +470,6 @@ class SutureEnv:
         same bargain the block task makes, and it is why no puncture force is
         reported.
         """
-        if self.dynamic_tips:
-            return  # the weld carries it; writing a pose as well would fight it
         for which in (0, 1):
             held = self.held_a if which == 0 else self.held_b
             if not held:
