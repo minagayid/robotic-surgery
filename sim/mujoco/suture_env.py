@@ -164,7 +164,26 @@ def _thread_xml(origin: tuple[float, float, float]) -> str:
     return inner
 
 
-def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.ndarray | None = None) -> str:
+def _dynamic_tip_xml(name: str, start: np.ndarray, rgba: str) -> str:
+    """A tip body on three slide joints, driven by position servos.
+
+    A mocap tip is infinitely stiff and massless, which is why a weld to it has
+    nowhere to put the grasp force. This tip has mass and its servos are springs:
+    the grasp force has a compliance path, and the tip can lag its command, so the
+    remote-centre error becomes something to measure rather than a zero.
+    """
+    return (
+        f'\n    <body name="{name}" pos="{start[0]:.4f} {start[1]:.4f} {start[2]:.4f}">'
+        f'\n      <joint name="{name}_x" type="slide" axis="1 0 0" damping="0.5"/>'
+        f'\n      <joint name="{name}_y" type="slide" axis="0 1 0" damping="0.5"/>'
+        f'\n      <joint name="{name}_z" type="slide" axis="0 0 1" damping="0.5"/>'
+        f'\n      <geom name="{name}_marker" type="sphere" size="0.0015" mass="0.05" contype="0" conaffinity="0" rgba="{rgba}"/>'
+        f'\n    </body>'
+    )
+
+
+def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.ndarray | None = None,
+              dynamic_tips: bool = False) -> str:
     """The scene, generated so the thread length and needle shape stay parameters."""
     centre = NEEDLE_CENTRE if needle_centre is None else np.asarray(needle_centre, dtype=float)
     tail = (NEEDLE_RADIUS * math.cos(math.radians(-NEEDLE_SWEEP_DEG / 2)) + centre[0],
@@ -180,6 +199,30 @@ def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.nda
       <pin id="0 1 2 3 4 5 9 10 14 15 19 20 24"/>
     </flexcomp>'''
     thread_xml = _thread_xml(tail) if thread else ""
+    if dynamic_tips:
+        start_a = joints_to_tip_at(TROCAR_A, 0.0, 0.55, 0.24)
+        start_b = joints_to_tip_at(TROCAR_B, 0.0, 0.55, 0.24)
+        tips_xml = _dynamic_tip_xml("tipA", start_a, "0.85 0.20 0.20 1") + _dynamic_tip_xml("tipB", start_b, "0.20 0.35 0.85 1")
+        actuators = (
+            '\n  <actuator>'
+            '\n    <position name="servoA_x" joint="tipA_x" kp="30000" kv="200"/>'
+            '\n    <position name="servoA_y" joint="tipA_y" kp="30000" kv="200"/>'
+            '\n    <position name="servoA_z" joint="tipA_z" kp="30000" kv="200"/>'
+            '\n    <position name="servoB_x" joint="tipB_x" kp="30000" kv="200"/>'
+            '\n    <position name="servoB_y" joint="tipB_y" kp="30000" kv="200"/>'
+            '\n    <position name="servoB_z" joint="tipB_z" kp="30000" kv="200"/>'
+            '\n  </actuator>'
+        )
+    else:
+        tips_xml = (
+            f'\n    <body name="tipA" mocap="true" pos="{TROCAR_A[0]:.4f} {TROCAR_A[1]:.4f} 0.15">'
+            f'\n      <geom name="tipA_marker" type="sphere" size="0.0015" contype="0" conaffinity="0" rgba="0.85 0.20 0.20 1"/>'
+            f'\n    </body>'
+            f'\n    <body name="tipB" mocap="true" pos="{TROCAR_B[0]:.4f} {TROCAR_B[1]:.4f} 0.15">'
+            f'\n      <geom name="tipB_marker" type="sphere" size="0.0015" contype="0" conaffinity="0" rgba="0.20 0.35 0.85 1"/>'
+            f'\n    </body>'
+        )
+        actuators = ""
     return f'''<mujoco model="suturing">
   <compiler angle="radian"/>
   <option timestep="{1.0 / SIM_HZ:.9f}" gravity="0 0 -9.81" integrator="implicitfast"/>
@@ -188,12 +231,7 @@ def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.nda
     <light pos="0 0 1" dir="0 0 -1" diffuse="0.9 0.9 0.9"/>
     <geom name="floor" type="plane" size="0.3 0.3 0.01" pos="0 0 0"
           friction="1.0 0.005 0.0001" rgba="0.90 0.88 0.84 1"/>
-    <body name="tipA" mocap="true" pos="{TROCAR_A[0]:.4f} {TROCAR_A[1]:.4f} 0.15">
-      <geom name="tipA_marker" type="sphere" size="0.0015" contype="0" conaffinity="0" rgba="0.85 0.20 0.20 1"/>
-    </body>
-    <body name="tipB" mocap="true" pos="{TROCAR_B[0]:.4f} {TROCAR_B[1]:.4f} 0.15">
-      <geom name="tipB_marker" type="sphere" size="0.0015" contype="0" conaffinity="0" rgba="0.20 0.35 0.85 1"/>
-    </body>
+    {tips_xml}
     <geom name="needle_pad" type="box" size="0.008 0.008 {NEEDLE_REST_TOP / 2:.5f}"
           pos="{centre[0]:.4f} {centre[1]:.4f} {NEEDLE_REST_TOP / 2:.5f}"
           friction="1.0 0.005 0.0001" rgba="0.40 0.50 0.60 1"/>
@@ -211,7 +249,9 @@ def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.nda
          the block task carries its block. See the module docstring for what
          that does and does not buy. -->
     <weld name="tray_hold" body1="tray" body2="needle" active="true" solref="0.002 1"/>
-  </equality>
+    <weld name="graspA" body1="tipA" body2="needle" active="false" solref="0.02 1"/>
+    <weld name="graspB" body1="tipB" body2="needle" active="false" solref="0.02 1"/>
+  </equality>{actuators}
 </mujoco>
 '''
 
@@ -221,8 +261,10 @@ class SutureEnv:
 
     def __init__(self, seed: int = 0, *, thread: bool = True, tissue: bool = True,
                  render: bool = False, width: int = 640, height: int = 480,
-                 randomize: bool = True, needle_centre: np.ndarray | None = None):
-        self.xml = build_xml(thread=thread, tissue=tissue, needle_centre=needle_centre)
+                 randomize: bool = True, needle_centre: np.ndarray | None = None,
+                 dynamic_tips: bool = False):
+        self.dynamic_tips = dynamic_tips
+        self.xml = build_xml(thread=thread, tissue=tissue, needle_centre=needle_centre, dynamic_tips=dynamic_tips)
         self.model = mujoco.MjModel.from_xml_string(self.xml)
         self.model.opt.timestep = 1.0 / SIM_HZ
         self.data = mujoco.MjData(self.model)
@@ -234,9 +276,15 @@ class SutureEnv:
         self.has_tissue = tissue
         self.needle_qpos = self.model.jnt_qposadr[self.model.joint("needle_free").id]
         self.needle_qvel = self.model.jnt_dofadr[self.model.joint("needle_free").id]
-        self.tipA = self.model.body("tipA").mocapid[0]
-        self.tipB = self.model.body("tipB").mocapid[0]
+        if not dynamic_tips:
+            self.tipA = self.model.body("tipA").mocapid[0]
+            self.tipB = self.model.body("tipB").mocapid[0]
+        else:
+            self.tip_start_a = joints_to_tip_at(TROCAR_A, 0.0, 0.55, 0.24)
+            self.tip_start_b = joints_to_tip_at(TROCAR_B, 0.0, 0.55, 0.24)
         self.tray = self.model.equality("tray_hold").id
+        self.graspA = self.model.equality("graspA").id
+        self.graspB = self.model.equality("graspB").id
         self.needle_body = self.model.body("needle").id
         self.reset()
 
@@ -286,6 +334,12 @@ class SutureEnv:
         return self.observation()
 
     def _place_tips(self) -> None:
+        if self.dynamic_tips:
+            # Position servos: the command is a displacement from each slide
+            # joint's zero, so the tip follows with the servo's own lag.
+            self.data.ctrl[0:3] = np.asarray(self.tip_a, dtype=float) - self.tip_start_a
+            self.data.ctrl[3:6] = np.asarray(self.tip_b, dtype=float) - self.tip_start_b
+            return
         self.data.mocap_pos[self.tipA] = self.tip_a
         self.data.mocap_pos[self.tipB] = self.tip_b
         self.data.mocap_quat[self.tipA] = [math.cos(self.roll_a / 2), 0.0, math.sin(self.roll_a / 2), 0.0]
@@ -352,7 +406,20 @@ class SutureEnv:
 
     # ---------------------------------------------------------------- grasp
     def _set_grasp(self, which: int, active: bool) -> None:
-        """Remember where the needle sat in the instrument's frame when grasped."""
+        """Grasp: a weld on a dynamic tip, a captured offset on a mocap tip."""
+        if False:  # the weld path is kept for the next session; see docs/SUTURING_TASK.md
+            equality = self.graspA if which == 0 else self.graspB
+            if active:
+                tip_name = "tipA" if which == 0 else "tipB"
+                tip_pos = np.array(self.data.xpos[self.model.body(tip_name).id])
+                tip_mat = np.array(self.data.xmat[self.model.body(tip_name).id]).reshape(3, 3)
+                needle_pos = np.array(self.data.xpos[self.needle_body])
+                needle_mat = np.array(self.data.xmat[self.needle_body]).reshape(3, 3)
+                self.model.eq_data[equality][0:3] = tip_mat.T @ (needle_pos - tip_pos)
+                self.model.eq_data[equality][3:7] = _matrix_to_quat(tip_mat.T @ needle_mat)
+                self.model.eq_data[equality][7] = 1.0
+            self.data.eq_active[equality] = 1 if active else 0
+            return
         if active:
             tip_pos = np.array(self.data.xpos[self.model.body("tipA" if which == 0 else "tipB").id])
             tip_mat = np.array(self.data.xmat[self.model.body("tipA" if which == 0 else "tipB").id]).reshape(3, 3)
@@ -363,6 +430,13 @@ class SutureEnv:
         else:
             self.grasp_offset[which] = None
             self.grasp_rotation[which] = None
+
+    def _read_tips(self) -> None:
+        """With dynamic tips the tool is where the physics put it, not where it was told."""
+        if not self.dynamic_tips:
+            return
+        self.tip_a = np.array(self.data.xpos[self.model.body("tipA").id], dtype=float)
+        self.tip_b = np.array(self.data.xpos[self.model.body("tipB").id], dtype=float)
 
     def _update_grasps(self) -> None:
         for which in (0, 1):

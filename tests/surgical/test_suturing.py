@@ -81,6 +81,16 @@ class SuturingTests(unittest.TestCase):
         self.assertTrue(result["thread_attached"])
         self.assertLess(result["thread_stretch"], 1.5, "the thread chain should not be stretched apart")
 
+    def test_a_dynamic_tip_with_servos_can_do_the_same_task(self) -> None:
+        from suture_env import SutureEnv
+        from suture_expert import run_episode
+
+        env = SutureEnv(seed=705, dynamic_tips=True)
+        result = run_episode(env)
+        self.assertTrue(result["handover"])
+        self.assertTrue(result["complete"])
+        self.assertLess(result["entry_error_mm"], 3.0)
+
     def test_without_tissue_there_is_no_puncture_to_measure(self) -> None:
         from suture_env import SutureEnv
         from suture_expert import run_episode

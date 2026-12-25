@@ -87,6 +87,44 @@ This is the part that matters more than the table.
   proves the task is executable and scorable; it says nothing about whether a
   policy can learn it, and no learning result is reported.
 
+## The instrument model: a dynamic tip behind a flag
+
+`SutureEnv(dynamic_tips=True)` replaces each mocap tip with a body on three slide
+joints driven by position servos (0.05 kg, kp 30000, kv 200). The reason is the
+one the failed grasp exposed: a mocap body is infinitely stiff and massless, so a
+weld to it has nowhere to put a force. A tip with mass and spring servos does.
+
+| | mocap tip | dynamic tip |
+|---|---|---|
+| Complete, seeded episodes | 10 / 10 | 2 / 2 |
+| Entry error | 0.725 mm | 1.067 mm |
+| Bite depth | 2.0 mm | 1.87 mm |
+| Steps | 323 | 323 |
+
+The dynamic tip is slower and slightly less accurate, which is the right
+direction: the difference is the servo compliance, and it is the first number in
+this task that could be wrong for a physical reason.
+
+Two things it does **not** buy yet, both of which are the point of it:
+
+* **The grasp is still a kinematic carry.** The weld was tried again on the
+  dynamic tip and failed in both relpose conventions - one dragged the needle
+  120 mm away from the tool, the other left it stationary while the tool moved
+  40 mm. The weld is active (`nefc` rises by 6 when it is switched on) and its
+  relative pose is written at grasp time, so the fault is in the relpose
+  semantics, not in the activation. Until that is settled, contact force still
+  does not return through the instrument.
+* **The remote-centre error is now unmeasurable rather than zero.** A tip on
+  three Cartesian slide joints has no shaft, so there is no axis to hold at the
+  trocar and the old metric - distance from the trocar to the line through the
+  trocar and the tip - is identically zero and meaningless. Measuring it needs a
+  shaft body and a wrist joint chain. The cone clamp still limits commands, so
+  the tip stays in the reachable volume, but "the shaft never crosses the trocar"
+  is not something this model can claim.
+
+The default is still the mocap tip, so every number in the table at the top of
+this page is unchanged and the dynamic tip is an addition, not a replacement.
+
 ## The force-transmitting grasp: tried, and it did not hold
 
 The first attempt at the next step below was made on 2026-12-25 and failed, and
