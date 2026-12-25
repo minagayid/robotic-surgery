@@ -87,6 +87,35 @@ This is the part that matters more than the table.
   proves the task is executable and scorable; it says nothing about whether a
   policy can learn it, and no learning result is reported.
 
+## The force-transmitting grasp: tried, and it did not hold
+
+The first attempt at the next step below was made on 2026-12-25 and failed, and
+the failure is recorded here so the next attempt starts past it.
+
+The kinematic carry was replaced by a weld constraint from the instrument's tip
+body to the needle, with the relative pose written into `eq_data` at the moment
+of grasp so the needle stays where it was picked up. That is the standard way to
+make a grasp carry force. Two configurations were tried:
+
+| configuration | result |
+|---|---|
+| weld `solref="0.002 1"`, needle 1.2 g | diverged: NaN in the needle's free joint at 1.46 s of simulated time |
+| weld `solref="0.02 1"`, needle 6 g | did not diverge but did not hold: the needle separated from the instrument, the handover failed, and the "puncture" measured 36 mm of bite depth with a 483 mm entry error |
+
+Both runs were reverted; the numbers in the table above are from the kinematic
+carry and are unaffected.
+
+The likely cause is the instrument tip itself: it is a **mocap body**, which is
+infinitely stiff and infinitely massive, so a weld to it has no compliance path
+and no mass to share - the constraint has to absorb the whole correction in one
+step. A soft equality with damping tuned against the needle's inertia might
+survive, but the cleaner fix is an instrument model whose tip is a dynamic body
+with joints and a mass, so the grasp force has somewhere to go. That is a bigger
+change than it looks: the whole task currently rests on the analytic cone
+kinematics that the block task also uses, and replacing it means giving up the
+"remote-centre error is zero by construction" property above and measuring that
+error instead.
+
 ## What the next step is
 
 Wire the grasp to a real constraint so contact forces travel back through the
