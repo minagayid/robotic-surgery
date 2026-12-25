@@ -18,10 +18,26 @@ for _p in (_ROOT, os.path.join(_ROOT, "sim", "mujoco")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from sim.mujoco.suture_env import SutureEnv
-from sim.mujoco import suture_expert
+# mujoco is the optional `sim` extra and is deliberately not a core dependency.
+# It has to be guarded here rather than left to the module that needs it:
+# `sim/mujoco/suture_env.py` imports mujoco at its own top level, so an unguarded
+# import fails at collection time and takes the whole file down as an error
+# instead of a skip. The anatomy file works the other way round only because
+# scikit-image and nibabel are imported inside the functions that use them; move
+# either of those to a module top level and the same thing happens there.
+try:
+    import mujoco  # noqa: F401
+except Exception:  # pragma: no cover - mujoco is optional
+    mujoco = None
+
+if mujoco is not None:
+    from sim.mujoco import suture_expert
+    from sim.mujoco.suture_env import SutureEnv
 
 
+@unittest.skipIf(mujoco is None,
+                 "mujoco is not installed; the weld tests run the physics "
+                 "(pip install -e .[sim])")
 class WeldTests(unittest.TestCase):
     def _carry_trace(self, env):
         """Run the pick and lift, recording the weld state at every step."""

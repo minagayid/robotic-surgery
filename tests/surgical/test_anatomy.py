@@ -19,6 +19,13 @@ _OPTIONAL = {
 }
 
 
+# This skip only works because both imports sit inside the functions that use
+# them. Move either to the top of robotic_surgery/surgical/anatomy.py and this
+# file starts failing at collection, before setUpModule ever runs, and the skip
+# becomes decorative. If you move one, guard it the way test_suture_weld.py
+# guards mujoco.
+
+
 def _missing(packages: tuple[str, ...]) -> list[str]:
     missing = []
     for name in packages:
