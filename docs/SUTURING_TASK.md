@@ -266,3 +266,47 @@ What is still not modelled: the mesh is not cut. The channel is a collision
 region, not a hole, and the membrane's deformation at the puncture stands in for
 tissue being pushed aside. A thread pulled through a real membrane would carry
 friction and would draw tissue with it; neither is in the model.
+
+
+## The membrane was not a membrane
+
+Found 2026-12-27 while trying to cut a hole in it. The tissue was a `flexcomp`
+grid with a pinned border and `<elasticity young="300000" .../>`, and in this
+MuJoCo build a flex with material elasticity and no edge constraints has no
+coupling between its vertices. The pinned border stayed; the interior free-fell
+and landed on the floor.
+
+    t=0    z: min 0.0300 max 0.0300
+    step  1 z: min 0.0300 max 0.0300
+    step  5 z: min 0.0283 max 0.0300
+    step 20 z: min -0.0024 max 0.0300
+    step 60 z: min  0.0000 max 0.0300
+
+30 mm in 83 ms is free fall, so nothing was resisting. `membrane_rest` is captured
+after 60 settle steps, which is after that collapse, so the "4.5 mm deformation"
+this file used to quote was the deformation of a sheet already lying on the floor,
+and the puncture and bite depth were measured against `MEMBRANE_Z`, a plane the
+tissue had left. The needle was passing through a plane with the membrane 30 mm
+below it.
+
+The fix is one line: `<edge equality="true"/>` instead of `<elasticity .../>`.
+MuJoCo refuses both together ("flex constraints and elasticity (young) cannot both
+be present"), so the membrane is an inextensible pinned sheet - it holds, it bends,
+it does not stretch. Held, the same trace settles instead of falling:
+
+    step   1 z: min 0.03000 max 0.03000
+    step   5 z: min 0.02830 max 0.03000
+    step  20 z: min 0.02474 max 0.03000
+    step  60 z: min 0.02516 max 0.03000
+    step 240 z: min 0.02508 max 0.03000
+
+A 4.9 mm sag, reached in about 20 steps and then steady.
+
+What the held membrane changes in the numbers: the kinematic path's entry error is
+0.941 mm (it was 0.725 mm against the fallen sheet), bite depth 1.847 mm, membrane
+deformation 0.31-0.40 mm (it was quoted at 4.5 mm). The dynamic-tip path, seeds
+700/705/701: 2.460, 2.623, 2.647 mm, all inside the 3.0 mm bound, so the
+expected-failure marker on that test is gone.
+
+The hole is still not cut. That is the next piece, and it is now worth doing,
+because there is a membrane to cut.

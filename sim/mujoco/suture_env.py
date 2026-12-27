@@ -210,7 +210,14 @@ def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.nda
     <flexcomp name="tissue" type="grid" dim="2" count="5 5 1" spacing="0.006 0.006 0.004"
               pos="{ENTRY_TARGET_XY[0] - 0.012:.4f} {ENTRY_TARGET_XY[1] - 0.012:.4f} {MEMBRANE_Z:.4f}"
               radius="0.0004" mass="0.003" rgba="0.82 0.45 0.45 1">
-      <elasticity young="300000" damping="0.05" poisson="0.3"/>
+      <!-- Edge constraints, not material elasticity. A flex with `young` and no
+           edge constraints has no coupling between its vertices in this MuJoCo
+           build: the pinned border stays and the interior free-falls onto the
+           floor, which is what this membrane did until it was measured. MuJoCo
+           refuses both at once ("flex constraints and elasticity (young) cannot
+           both be present"), so the membrane is an inextensible pinned sheet:
+           it holds, it bends, it does not stretch. -->
+      <edge equality="true"/>
       <pin id="0 1 2 3 4 5 9 10 14 15 19 20 24"/>
     </flexcomp>'''
     thread_xml = _thread_xml(tail) if thread else ""

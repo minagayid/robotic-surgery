@@ -81,16 +81,14 @@ class SuturingTests(unittest.TestCase):
         self.assertTrue(result["thread_attached"])
         self.assertLess(result["thread_stretch"], 1.5, "the thread chain should not be stretched apart")
 
-    @unittest.expectedFailure
     def test_a_dynamic_tip_with_servos_can_do_the_same_task(self) -> None:
-        """Seeds 705, 700, 701: worst entry error 3.659 mm against a 3.0 mm bound.
+        """Seeds 705, 700, 701: worst entry error 2.647 mm against a 3.0 mm bound.
 
-        Measured with the grasp weld carrying the needle and the thread colliding
-        with the membrane: 705 2.623 mm, 700 2.924 mm, 701 3.659 mm. Two of three
-        are inside the bound and one is not, so the bound is not met and this is
-        an expected failure until the membrane has a real hole. The worst seed is
-        what the assertion holds to, not the friendliest one: one seed alone is a
-        coin flip that happens to be showing heads.
+        This was an expected failure at 3.659 mm. It passes now because the
+        membrane is held: it was a pinned border with a loose interior free-falling
+        onto the floor, and the needle was passing through a plane 30 mm above the
+        tissue. Measured with the held membrane: 700 2.460 mm, 705 2.623 mm, 701
+        2.647 mm. The worst seed is what the assertion holds to.
         """
         from suture_env import SutureEnv
         from suture_expert import run_episode
