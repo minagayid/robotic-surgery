@@ -51,6 +51,7 @@ membrane.
 from __future__ import annotations
 
 import math
+import time
 import os
 import sys
 
@@ -94,6 +95,9 @@ MEMBRANE_BIT = 4
 # The wound channel: the region of membrane the needle opened, through which the
 # thread is allowed to pass. Without it a thread with collisions on can only lie
 # on top of the membrane, because the membrane has no cut in it.
+# How far the needle pushes the membrane down before it tears through.
+TEAR_DEPTH = 0.0020
+
 WOUND_CHANNEL_RADIUS = 0.0030
 WOUND_CHANNEL_DEPTH = 0.0080
 
@@ -198,7 +202,7 @@ def _dynamic_tip_xml(name: str, start: np.ndarray, rgba: str) -> str:
 
 
 def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.ndarray | None = None,
-              dynamic_tips: bool = False) -> str:
+              dynamic_tips: bool = False, hole_at: np.ndarray | None = None) -> str:
     """The scene, generated so the thread length and needle shape stay parameters."""
     centre = NEEDLE_CENTRE if needle_centre is None else np.asarray(needle_centre, dtype=float)
     tail = (NEEDLE_RADIUS * math.cos(math.radians(-NEEDLE_SWEEP_DEG / 2)) + centre[0],
@@ -358,6 +362,12 @@ class SutureEnv:
         self.start_needle_tip = self.needle_tip()
         # Rest shape of the membrane, taken before anything touches it.
         self.membrane_rest = np.array(self.data.flexvert_xpos, dtype=float).copy() if self.has_tissue else None
+        # The rebuild replaces the membrane, so a single rest shape cannot span
+        # the episode: deformation is tracked as a running maximum, each phase
+        # measured against the shape it started from.
+        self.max_membrane_deformation_mm = 0.0
+        self.rebuilds = 0
+        self.rebuild_seconds = 0.0
         return self.observation()
 
     def _place_tips(self) -> None:
@@ -399,14 +409,61 @@ class SutureEnv:
             [self.jaw_a, self.jaw_b, float(self.held_a), float(self.held_b)],
         ]).astype(np.float64)
 
+    def _cut_at_puncture(self) -> None:
+        """Rebuild the scene with the hole where the needle actually crossed.
+
+        Everything up to this moment met an intact membrane, so the entry error
+        stays a measurement of the needle meeting tissue. The needle, the thread,
+        the tips and the weld relative poses are carried across; the membrane is
+        new, so its vertices start flat and its own rest shape is recaptured.
+        """
+        start = time.perf_counter()
+        old_model, old_data = self.model, self.data
+        self.xml = build_xml(thread=self.has_thread, tissue=self.has_tissue,
+                             hole_at=np.asarray(self.entry_xy, dtype=float),
+                             dynamic_tips=self.dynamic_tips)
+        model = mujoco.MjModel.from_xml_string(self.xml)
+        data = mujoco.MjData(model)
+        model.opt.timestep = 1.0 / SIM_HZ
+        # The membrane is appended last, so every joint that existed before keeps
+        # its address and the new panel's slides sit at the end.
+        data.qpos[:old_model.nq] = old_data.qpos[:old_model.nq]
+        data.qvel[:old_model.nv] = old_data.qvel[:old_model.nv]
+        data.mocap_pos[:] = old_data.mocap_pos[:]
+        data.mocap_quat[:] = old_data.mocap_quat[:]
+        for name in ("tray_hold", "graspA", "graspB"):
+            old_id = old_model.equality(name).id
+            new_id = model.equality(name).id
+            model.eq_data[new_id] = old_model.eq_data[old_id]
+            data.eq_active[new_id] = old_data.eq_active[old_id]
+        self.model, self.data = model, data
+        self._assign_collision_bits()
+        self.needle_qpos = self.model.jnt_qposadr[self.model.joint("needle_free").id]
+        self.needle_qvel = self.model.jnt_dofadr[self.model.joint("needle_free").id]
+        if not self.dynamic_tips:
+            self.tipA = self.model.body("tipA").mocapid[0]
+            self.tipB = self.model.body("tipB").mocapid[0]
+        self.tray = self.model.equality("tray_hold").id
+        self.graspA = self.model.equality("graspA").id
+        self.graspB = self.model.equality("graspB").id
+        # Forward once before capturing the rest shape: flexvert_xpos is zeroed
+        # until the first kinematics pass, and a rest shape of zeros turns every
+        # vertex into a 60 mm "deformation" the moment the episode resumes.
+        mujoco.mj_forward(self.model, self.data)
+        self.membrane_rest = np.array(self.data.flexvert_xpos, dtype=float).copy()
+        self.rebuilds += 1
+        self.rebuild_seconds = time.perf_counter() - start
+
     def membrane_deformation_mm(self) -> float:
         """Furthest any membrane vertex has moved from where it was placed."""
         if not self.has_tissue or self.membrane_rest is None:
             return 0.0
         current = np.array(self.data.flexvert_xpos, dtype=float)
         if current.shape != self.membrane_rest.shape:
-            return 0.0
-        return float(np.max(np.linalg.norm(current - self.membrane_rest, axis=1)) * 1000.0)
+            return self.max_membrane_deformation_mm
+        current_mm = float(np.max(np.linalg.norm(current - self.membrane_rest, axis=1)) * 1000.0)
+        self.max_membrane_deformation_mm = max(self.max_membrane_deformation_mm, current_mm)
+        return self.max_membrane_deformation_mm
 
     def thread_stretch(self) -> float:
         """Longest thread segment divided by its rest length."""
@@ -592,6 +649,12 @@ class SutureEnv:
             self.puncture = True
             self.entry_xy = tip[:2].copy()
             self.channel = np.array([tip[0], tip[1], MEMBRANE_Z], dtype=float)
+        # The membrane tears after the needle has pushed it down, not the instant
+        # the tip touches it: a sheet that opens on contact never deforms, which
+        # is what the deformation guard caught at 0.685 mm.
+        if (self.has_tissue and self.puncture and self.rebuilds == 0
+                and tip[2] < MEMBRANE_Z - TEAR_DEPTH):
+            self._cut_at_puncture()
         self._update_channel()
 
     def _assign_collision_bits(self) -> None:
@@ -678,6 +741,7 @@ class SutureEnv:
             "thread_attached": self.thread_attached(),
             "thread_through_mm": round(self.thread_through_mm(), 3),
             "channel_segments": int(self.channel_segments),
+            "rebuilds": int(self.rebuilds),
         }
 
     def render_frame(self) -> np.ndarray:

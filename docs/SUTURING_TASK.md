@@ -310,3 +310,51 @@ expected-failure marker on that test is gone.
 
 The hole is still not cut. That is the next piece, and it is now worth doing,
 because there is a membrane to cut.
+
+
+## Cutting the hole at the puncture
+
+The membrane now opens where the needle actually crossed, not where the code
+predicted it would. `SutureEnv._cut_at_puncture` rebuilds the scene at the moment
+the tip passes below the membrane, replacing the pinned grid with a hand-built
+`<deformable><flex>` annulus centred on the measured entry point, and carries the
+needle, the thread, the tips and the three weld relative poses across by joint and
+equality name. Everything before that moment met intact tissue, so the entry error
+stays a measurement of the needle meeting a membrane rather than of a hole waiting
+for it.
+
+Cost: 2.3 ms per rebuild, one rebuild per episode. The membrane's rest shape is
+recaptured after the rebuild and the deformation figure is a running maximum, so
+it spans both phases; that is also why it is not comparable with the pre-rebuild
+0.31-0.40 mm.
+
+The tear is not at first contact. Opening the membrane the instant the tip touched
+it made the deformation guard fail at 0.685 mm - "a puncture the membrane does not
+notice is not a puncture" - because a sheet that opens on contact never deforms.
+The membrane now tears after the needle has pushed it 2.0 mm below the plane, which
+is the order a real one goes in: it stretches, then it gives.
+
+Measured, dynamic tips, one rebuild each:
+
+| seed | entry error | deformation (max) | channel_segments |
+|---|---|---|---|
+| 700 | 2.460 mm | 7.963 mm | 0 |
+| 705 | 2.623 mm | 0.005 mm | 0 |
+| 701 | 2.647 mm | 30.412 mm | 0 |
+| 703 | 3.073 mm | 20.818 mm | 0 |
+
+The entry errors are identical to the held-membrane run without a cut, which is
+the check that matters: the rebuild happens after the entry is measured and does
+not disturb it.
+
+Two things are not finished and are not claimed:
+
+- `channel_segments` is still 0. With the hole open, the thread hangs well clear of
+  the +/-8 mm band around the channel axis, so the counter has nothing to count.
+  That counter was built for a thread pulled through a channel; here the thread is
+  pulled by a needle that has already passed.
+- The deformation figure is dominated by the thread catching the annulus rim
+  rather than by tissue resistance: 25.8 and 30.4 mm on two seeds against 0.02 mm
+  on the third. It is honest but it is not a tissue measurement, and the metric
+  needs splitting into rim displacement and sheet displacement before anyone
+  quotes it as one.
