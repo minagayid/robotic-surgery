@@ -358,3 +358,69 @@ Two things are not finished and are not claimed:
   on the third. It is honest but it is not a tissue measurement, and the metric
   needs splitting into rim displacement and sheet displacement before anyone
   quotes it as one.
+
+
+## Two metrics that were measuring the wrong thing
+
+**Deformation, split.** The single deformation figure mixed two things: the sheet
+being pushed, and the hole edge being dragged by the thread once it is through.
+`membrane_deformation_mm()` now reports the sheet (vertices outside the innermost
+quarter of the radial span) and `rim_displacement_mm()` the rim, tracked as
+separate running maxima.
+
+| seed | entry error | sheet | rim |
+|---|---|---|---|
+| 700 | 2.460 mm | 7.963 mm | 3.603 mm |
+| 705 | 2.623 mm | 0.005 mm | 0.004 mm |
+| 701 | 2.647 mm | 30.412 mm | 16.876 mm |
+| 703 | 3.073 mm | 15.399 mm | 20.818 mm |
+
+The split did not rescue the number, and that is the finding: the sheet still moves
+30.4 mm on seed 701, so the thread is dragging the whole annulus and not only its
+rim. Neither column is a tissue number yet, and the next question is whether the
+drag is the thread or the rebuild transient - the 0.005 mm on seed 705 against
+30.4 mm on 701 says it is the thread catching, not a constant offset.
+
+**`channel_segments` retired.** The counter asked whether thread segments sit inside
+a cylinder through the membrane. This task does not have that: the thread hangs from
+the needle's tail and follows the needle through the hole the needle opened.
+Nothing is pulled through a channel, so the counter could only ever read zero, and a
+zero nobody reads is worse than no column. It is gone from `info()`. The collision
+exemption in `_update_channel` stays, because letting the thread pass through the
+wound instead of resting on the tissue is still what it does.
+
+
+## Three sentences about a bug, and the trace that found it
+
+**The identical entry errors were evidence for two things at once.** They were
+evidence that the rebuild does not disturb the entry measurement, and equally
+evidence that the rebuild does nothing. The first was read and the second was not,
+and the commit that reported "cut at the puncture" rebuilt the same 5x5 grid with
+the same 25 vertices. `build_xml` accepted a `hole_at` argument and the tissue
+branch never read it.
+
+**The 16.83 mm is the same number twice for a reason.** It appears in the run
+before the fix and in the run after it because it is the same event on the same
+intact membrane, re-measured, not carried over: step 223, vertex 18, nearest thread
+segment 2 at 0.06 mm, before any cut. A reader who sees the same figure in two
+tables should know it is one measurement reported twice, not a copy-paste.
+
+**The history is two commits, not one wrong one.** b1c7fb3's message says the
+membrane is cut at the puncture and it did not cut; 560efd7 is the commit that makes
+that true, by removing the elements inside the hole from a full sheet and by
+asserting that the rebuilt membrane's vertex count differs from the intact one. The
+pair is the record of one bug found and fixed, and the assertion exists so the next
+rebuild that changes nothing fails instead of looking like one that worked.
+
+The trace on seed 701 with the fixed membrane, for comparison with the annulus
+version's 43.64 mm:
+
+    first over 2 mm: step 223, rebuilds 0, 16.83 mm, vertex 18, thread segment 2 at 0.06 mm
+    peak:            step 223, rebuilds 0, 16.83 mm, vertex 18, thread segment 2 at 0.06 mm
+    steps above 2 mm: 19 of 275, from step 223 to the end
+
+The peak is now before the cut, and it is the needle and thread pushing intact
+tissue. After the cut the sheet settles at 9.188 mm, against 43.64 mm when the hole
+edge was a free inner ring. So seed 701's 9.188 is not a second mechanism: it is
+what is left after the tow was removed, and the 16.83 is the tissue being pushed,
+which should stay large.
