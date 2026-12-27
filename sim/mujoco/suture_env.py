@@ -201,6 +201,115 @@ def _dynamic_tip_xml(name: str, start: np.ndarray, rgba: str) -> str:
     )
 
 
+def expected_element_count(rings: int, segments: int, hole_m: float,
+                           outer_m: float) -> int:
+    """Elements a correct removal leaves, from a second implementation.
+
+    This does not call the builder and does not read its arrays: it builds its own
+    polar lattice from the parameters, removes the elements whose centroid falls
+    inside the hole, prunes until every vertex belongs to at least two elements, and
+    counts what is left. Two implementations of one specification agreeing is the
+    most a reference can honestly claim - it says the compiled model is the membrane
+    the specification describes, not that the specification is right.
+    """
+    vertices = []
+    for ring in range(rings + 1):
+        radius = outer_m * ring / rings
+        for step in range(segments):
+            angle = 2.0 * math.pi * step / segments
+            vertices.append((radius * math.cos(angle), radius * math.sin(angle)))
+    faces = []
+    for ring in range(rings):
+        for step in range(segments):
+            a0 = ring * segments + step
+            a1 = ring * segments + (step + 1) % segments
+            b0 = (ring + 1) * segments + step
+            b1 = (ring + 1) * segments + (step + 1) % segments
+            faces.append((a0, a1, b0))
+            faces.append((a1, b1, b0))
+    kept = []
+    for face in faces:
+        cx = sum(vertices[index][0] for index in face) / 3.0
+        cy = sum(vertices[index][1] for index in face) / 3.0
+        if math.hypot(cx, cy) >= hole_m:
+            kept.append(face)
+    while True:
+        counts: dict[int, int] = {}
+        for face in kept:
+            for index in face:
+                counts[index] = counts.get(index, 0) + 1
+        thin = {index for index, count in counts.items() if count < 2}
+        if not thin:
+            break
+        pruned = [face for face in kept if not (set(face) & thin)]
+        if len(pruned) == len(kept):
+            break
+        kept = pruned
+    return len(kept)
+
+
+def membrane_connectivity_report(model, data, centre_xy, hole_m: float,
+                                 expected: int) -> dict:
+    """Read the compiled flex back out of MuJoCo and check its topology.
+
+    A passing displacement check says the membrane moved; it does not say the
+    membrane is the one that was intended. This reads what MuJoCo actually holds -
+    the elements it compiled, their vertices, and the vertex positions - and checks
+    what a vertex count cannot: that the hole is where the needle went, that the
+    hole edge is closed, that no vertex is orphaned, that no element is duplicated,
+    and that the element count is the one an independent calculation says a correct
+    removal leaves.
+    """
+    centre = np.asarray(centre_xy, dtype=float)[:2]
+    positions = np.array(data.flexvert_xpos, dtype=float)
+    elements = []
+    for flex in range(model.nflex):
+        start = model.flex_elemadr[flex]
+        count = model.flex_elemnum[flex]
+        for element in range(count):
+            offset = start + element * 3  # dim 2: three vertices per element
+            elements.append(tuple(int(v) for v in model.flex_elem[offset:offset + 3]))
+    used = {vertex for element in elements for vertex in element}
+    centroids = np.array([positions[list(element)].mean(axis=0) for element in elements])
+    radius = np.linalg.norm(centroids[:, :2] - centre, axis=1)
+    vertex_radius = np.linalg.norm(positions[:, :2] - centre, axis=1)
+    positive = vertex_radius[vertex_radius > 1e-6]
+    spacing = float(positive.min()) if positive.size else 0.0
+    # Adjacency straight out of the compiled elements.
+    adjacency: dict[int, set[int]] = {index: set() for index in range(len(positions))}
+    for element in elements:
+        for a, b in ((element[0], element[1]), (element[1], element[2]), (element[2], element[0])):
+            adjacency[a].add(b)
+            adjacency[b].add(a)
+    # The hole boundary is the set of vertices whose degree is lower than a full
+    # lattice site's, and it is closed when those vertices form a single cycle:
+    # every one of them has exactly two neighbours that are also on the boundary.
+    degree = {index: len(neighbours) for index, neighbours in adjacency.items()}
+    full = max(degree.values()) if degree else 0
+    boundary = {index for index, value in degree.items() if value < full}
+    on_boundary = {index: sum(1 for other in adjacency[index] if other in boundary)
+                   for index in boundary}
+    closed_cycle = bool(boundary) and all(value == 2 for value in on_boundary.values())
+    duplicates = len(elements) - len({tuple(sorted(element)) for element in elements})
+    return {
+        "vertices": int(model.nflexvert),
+        "elements": int(model.nflexelem),
+        "expected_elements": int(expected),
+        "count_matches": int(model.nflexelem) == int(expected),
+        "hole_radius_mm": round(float(radius.min()) * 1000.0, 3),
+        "hole_required_mm": round(hole_m * 1000.0, 3),
+        "hole_present": bool(radius.min() >= hole_m - 1e-6),
+        "orphan_vertices": int(len(positions) - len(used)),
+        "duplicate_elements": int(duplicates),
+        "boundary_vertices": int(len(boundary)),
+        "boundary_degrees": sorted(set(on_boundary.values())),
+        "edge_closed": closed_cycle,
+        "passes": bool(radius.min() >= hole_m - 1e-6 and closed_cycle
+                       and len(used) == len(positions) and duplicates == 0
+                       and int(model.nflexelem) == int(expected)),
+    }
+
+
 def _membrane_xml(centre_xy, z: float, hole_m: float = WOUND_CHANNEL_RADIUS,
                   outer_m: float = 0.012, rings: int = 6, segments: int = 24):
     """A sheet with a hole, made by removing elements rather than by building a ring.
@@ -232,6 +341,22 @@ def _membrane_xml(centre_xy, z: float, hole_m: float = WOUND_CHANNEL_RADIUS,
     centre = np.asarray(centre_xy, dtype=float)[:2]
     kept = [face for face in faces
             if float(np.linalg.norm(sum(np.array(verts[i][:2]) for i in face) / 3.0 - centre)) >= hole_m]
+    # Removing by centroid can leave a vertex attached by a single element - a flap
+    # rather than an edge. Prune those too, repeatedly, until every surviving vertex
+    # belongs to at least two elements: the hole boundary is then a closed cycle and
+    # the sheet has no one-element tabs hanging off it.
+    while True:
+        counts: dict[int, int] = {}
+        for face in kept:
+            for index in face:
+                counts[index] = counts.get(index, 0) + 1
+        thin = {index for index, count in counts.items() if count < 2}
+        if not thin:
+            break
+        pruned = [face for face in kept if not (set(face) & thin)]
+        if len(pruned) == len(kept):
+            break
+        kept = pruned
     used = sorted({index for face in kept for index in face})
     remap = {old: new for new, old in enumerate(used)}
     verts = [verts[index] for index in used]
@@ -426,11 +551,14 @@ class SutureEnv:
         self.start_needle_tip = self.needle_tip()
         # Rest shape of the membrane, taken before anything touches it.
         self.membrane_rest = np.array(self.data.flexvert_xpos, dtype=float).copy() if self.has_tissue else None
+        self.membrane_centre = np.array(ENTRY_TARGET_XY, dtype=float)
         # The rebuild replaces the membrane, so a single rest shape cannot span
         # the episode: deformation is tracked as a running maximum, each phase
         # measured against the shape it started from.
         self.max_membrane_deformation_mm = 0.0
+        self.max_rim_displacement_mm = 0.0
         self.rebuilds = 0
+        self.connectivity = {}
         self.rebuild_seconds = 0.0
         return self.observation()
 
@@ -546,19 +674,73 @@ class SutureEnv:
         # vertex into a 60 mm "deformation" the moment the episode resumes.
         mujoco.mj_forward(self.model, self.data)
         self.membrane_rest = np.array(self.data.flexvert_xpos, dtype=float).copy()
+        self.membrane_centre = np.asarray(self.entry_xy, dtype=float)[:2]
+        if self.has_tissue:
+            expected = expected_element_count(6, 24, WOUND_CHANNEL_RADIUS, 0.012)
+            self.connectivity = membrane_connectivity_report(
+                self.model, self.data, np.asarray(self.entry_xy, dtype=float)[:2],
+                WOUND_CHANNEL_RADIUS, expected)
+            assert self.connectivity["passes"], (
+                "the rebuilt membrane is not the membrane that was specified: "
+                + ", ".join(f"{key}={value}" for key, value in self.connectivity.items()))
         self.rebuilds += 1
         self.rebuild_seconds = time.perf_counter() - start
 
+    def settle_after_rebuild(self, tol_mm: float = 0.02, run: int = 5,
+                             max_steps: int = 200) -> dict:
+        """Step the rebuilt scene until the membrane stops moving, and say how long.
+
+        "It did not NaN" is not a stable state. This holds the controls still and
+        steps until the largest vertex movement in a control step falls below
+        `tol_mm` for `run` consecutive steps, and reports the step count, the
+        residual and whether it converged inside `max_steps`.
+        """
+        if not self.has_tissue:
+            return {"converged": False, "steps": 0, "residual_mm": None}
+        previous = np.array(self.data.flexvert_xpos, dtype=float).copy()
+        below = 0
+        moved = 0.0
+        for step in range(1, max_steps + 1):
+            mujoco.mj_step(self.model, self.data)
+            current = np.array(self.data.flexvert_xpos, dtype=float)
+            moved = float(np.max(np.linalg.norm(current - previous, axis=1)) * 1000.0)
+            previous = current
+            below = below + 1 if moved <= tol_mm else 0
+            if below >= run:
+                return {"converged": True, "steps": step, "residual_mm": round(moved, 4)}
+        return {"converged": False, "steps": max_steps, "residual_mm": round(moved, 4)}
+
     def membrane_deformation_mm(self) -> float:
-        """Furthest any membrane vertex has moved from where it was placed."""
+        """Furthest a membrane vertex has moved from where it was placed.
+
+        Reported in two parts, because after the cut they are different
+        measurements. The rim is the ring of vertices nearest the hole: once the
+        thread is through, the rim is dragged by the thread and the number stops
+        being about tissue at all. The sheet is everything else, and that is the
+        part that stands for tissue being pushed. The two are tracked separately
+        so neither can be quoted as the other.
+        """
         if not self.has_tissue or self.membrane_rest is None:
             return 0.0
         current = np.array(self.data.flexvert_xpos, dtype=float)
         if current.shape != self.membrane_rest.shape:
             return self.max_membrane_deformation_mm
-        current_mm = float(np.max(np.linalg.norm(current - self.membrane_rest, axis=1)) * 1000.0)
-        self.max_membrane_deformation_mm = max(self.max_membrane_deformation_mm, current_mm)
+        moved = np.linalg.norm(current - self.membrane_rest, axis=1) * 1000.0
+        radius = np.linalg.norm(self.membrane_rest[:, :2] - self.membrane_centre, axis=1)
+        span = float(radius.max() - radius.min())
+        rim = radius <= radius.min() + 0.25 * span
+        if np.any(~rim):
+            self.max_membrane_deformation_mm = max(
+                self.max_membrane_deformation_mm, float(moved[~rim].max()))
+        if np.any(rim):
+            self.max_rim_displacement_mm = max(
+                self.max_rim_displacement_mm, float(moved[rim].max()))
         return self.max_membrane_deformation_mm
+
+    def rim_displacement_mm(self) -> float:
+        """Furthest the hole edge has been dragged, in millimetres."""
+        self.membrane_deformation_mm()
+        return self.max_rim_displacement_mm
 
     def thread_stretch(self) -> float:
         """Longest thread segment divided by its rest length."""
@@ -835,7 +1017,11 @@ class SutureEnv:
             "membrane_deformation_mm": round(self.membrane_deformation_mm(), 3),
             "thread_attached": self.thread_attached(),
             "thread_through_mm": round(self.thread_through_mm(), 3),
-            "channel_segments": int(self.channel_segments),
+            # Retired: this task has no channel in the sense that counted. The
+            # thread hangs from the needle's tail and follows it through the hole
+            # the needle opened; nothing is pulled through a channel. A permanent
+            # zero that everyone learns to ignore is worse than no column.
+            "rim_displacement_mm": round(self.rim_displacement_mm(), 3),
             "rebuilds": int(self.rebuilds),
         }
 

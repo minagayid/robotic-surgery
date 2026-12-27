@@ -107,6 +107,58 @@ class SuturingTests(unittest.TestCase):
             + ", ".join(f"{seed} {value:.3f} mm" for seed, value in errors.items())
             + " against a 3.0 mm bound; the worst seed is what has to pass")
 
+
+    def test_the_rebuilt_membrane_has_the_topology_it_was_specified_with(self) -> None:
+        """A vertex count is not a topology. This reads what MuJoCo compiled."""
+        import numpy as np
+        from suture_env import (SutureEnv, WOUND_CHANNEL_RADIUS,
+                                expected_element_count)
+
+        env = SutureEnv(seed=701, dynamic_tips=True)
+        env.entry_xy = np.array([-0.027, -0.0014])
+        env._cut_at_puncture()
+        expected = expected_element_count(6, 24, WOUND_CHANNEL_RADIUS, 0.012)
+        report = env.connectivity
+        self.assertEqual(report["elements"], expected)
+        self.assertTrue(report["count_matches"])
+        self.assertTrue(report["hole_present"],
+                        f"hole radius {report['hole_radius_mm']} mm")
+        self.assertEqual(report["orphan_vertices"], 0)
+        self.assertEqual(report["duplicate_elements"], 0)
+        self.assertEqual(report["boundary_degrees"], [2], "the hole edge is not a closed cycle")
+        self.assertTrue(report["edge_closed"])
+        self.assertTrue(report["passes"])
+
+    def test_the_connectivity_control_fails_when_the_hole_is_in_the_wrong_place(self) -> None:
+        """The negative control: right number of elements, wrong position."""
+        import numpy as np
+        from suture_env import (SutureEnv, WOUND_CHANNEL_RADIUS,
+                                expected_element_count, membrane_connectivity_report)
+
+        env = SutureEnv(seed=701, dynamic_tips=True)
+        entry = np.array([-0.027, -0.0014])
+        env.entry_xy = entry + np.array([0.006, 0.0])  # built 6 mm from the entry
+        env._cut_at_puncture()
+        expected = expected_element_count(6, 24, WOUND_CHANNEL_RADIUS, 0.012)
+        wrong = membrane_connectivity_report(env.model, env.data, entry,
+                                             WOUND_CHANNEL_RADIUS, expected)
+        self.assertTrue(wrong["count_matches"], "the negative control must remove the right number")
+        self.assertFalse(wrong["hole_present"])
+        self.assertFalse(wrong["passes"])
+        self.assertTrue(env.connectivity["passes"])
+
+    def test_the_membrane_settles_after_the_rebuild(self) -> None:
+        """It did not NaN is not a stable state."""
+        import numpy as np
+        from suture_env import SutureEnv
+
+        env = SutureEnv(seed=701, dynamic_tips=True)
+        env.entry_xy = np.array([-0.027, -0.0014])
+        env._cut_at_puncture()
+        settle = env.settle_after_rebuild()
+        self.assertTrue(settle["converged"], f"no stable state in {settle['steps']} steps")
+        self.assertLessEqual(settle["residual_mm"], 0.02)
+
     def test_without_tissue_there_is_no_puncture_to_measure(self) -> None:
         from suture_env import SutureEnv
         from suture_expert import run_episode
