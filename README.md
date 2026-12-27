@@ -6,6 +6,10 @@ An offline research codebase combining a deterministic host-side safety
 reference, robotics mechanics calculations, and an absorbed mock-first video
 learning pipeline.
 
+![Robotic Surgery quick reference showing how to review a simulated case](docs/previews/quick-reference.jpg)
+
+*Quick reference · Save [the interactive guide](docs/previews/guide.html) and open it locally to copy the example. Follow the setup steps below first.*
+
 ## Inspect a simulated run
 
 ```mermaid
