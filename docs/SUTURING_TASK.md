@@ -424,3 +424,31 @@ tissue. After the cut the sheet settles at 9.188 mm, against 43.64 mm when the h
 edge was a free inner ring. So seed 701's 9.188 is not a second mechanism: it is
 what is left after the tow was removed, and the 16.83 is the tissue being pushed,
 which should stay large.
+
+
+## What the controls say, and what they cannot say
+
+**A control is not a proof.** The connectivity reference is a second implementation
+of the same specification: it builds its own polar lattice from the parameters,
+removes by centroid, prunes, and counts. Two implementations of one specification
+agreeing is the most it can honestly claim - it says the compiled model is the
+membrane the specification describes, not that the specification is right. Most of
+what goes wrong with a control is that this distinction is not written down.
+
+**The control improved the membrane rather than only verifying it.** It found that
+the hole edge had 24 vertices attached by a single element - a ragged edge, which is
+a membrane that tears rather than a membrane with a hole. The builder now prunes
+until every surviving vertex belongs to at least two elements. That pruning took
+seed 701's deformation from 9.188 mm to 1.432 mm and collapsed the spread across
+seeds to 0.484-1.499 mm.
+
+**So the earlier 9.188 mm was a real measurement, and it is superseded.** It measured
+a membrane with a ragged edge; the 1.432 mm measures one with a closed edge. Both
+numbers stay here, labelled, and neither is the other being wrong. That is the fourth
+number superseded today and the first that was a true measurement of a different
+object rather than an artefact of a broken one.
+
+**The negative control that makes the connectivity check worth having** builds the
+hole 6 mm from the entry: 192 elements, the same count a correct removal produces,
+`hole_present` false at a hole radius of 0.791 mm, and the check fails on position
+while the count still matches. That is the failure a vertex count is blind to.
