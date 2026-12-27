@@ -6,6 +6,18 @@ An offline research codebase combining a deterministic host-side safety
 reference, robotics mechanics calculations, and an absorbed mock-first video
 learning pipeline.
 
+## Inspect a simulated run
+
+```mermaid
+flowchart LR
+    A["Offline demo"] --> B["Simulation"] --> C["JSON output"]
+    A --> D["Test results"]
+    style A fill:#16324f,stroke:#16324f,color:#fff
+    style C fill:#d1fae5,stroke:#0f766e,color:#134e4a
+```
+
+After setup, run `python -m robotic_surgery demo --json`. Compare the output with the local test expectations. Keep the example offline and disconnected from equipment. The results describe a simulation only.
+
 > Scope: research and simulation only. This repository has no hardware driver,
 > real-time guarantee, validated surgical workflow, or clinical-use approval.
 
