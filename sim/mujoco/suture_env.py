@@ -201,6 +201,64 @@ def _dynamic_tip_xml(name: str, start: np.ndarray, rgba: str) -> str:
     )
 
 
+def _membrane_xml(centre_xy, z: float, hole_m: float = WOUND_CHANNEL_RADIUS,
+                  outer_m: float = 0.012, rings: int = 6, segments: int = 24):
+    """A sheet with a hole, made by removing elements rather than by building a ring.
+
+    An annulus built from rings has a free inner edge with nothing behind it, and
+    anything lying on that edge tows it. Removing the elements inside the hole from
+    a full sheet leaves the hole edge attached to the lattice on every side it has,
+    so the edge is held by the same constraints as the rest of the tissue.
+
+    The outer ring is assigned to the world body, which is how a flex vertex is
+    pinned; the rest belong to one light body on three slides, the shape `flexcomp`
+    generates for a deformable sheet. `<elasticity/>` plus a top-level `<flex>`
+    equality is what `flexcomp` compiles `<edge equality="true"/>` into.
+    """
+    verts, faces = [], []
+    for ring in range(rings + 1):
+        radius = outer_m * ring / rings
+        for step in range(segments):
+            angle = 2.0 * math.pi * step / segments
+            verts.append((centre_xy[0] + radius * math.cos(angle),
+                          centre_xy[1] + radius * math.sin(angle), z))
+    for ring in range(rings):
+        for step in range(segments):
+            a0 = ring * segments + step
+            a1 = ring * segments + (step + 1) % segments
+            b0 = (ring + 1) * segments + step
+            b1 = (ring + 1) * segments + (step + 1) % segments
+            faces += [(a0, a1, b0), (a1, b1, b0)]
+    centre = np.asarray(centre_xy, dtype=float)[:2]
+    kept = [face for face in faces
+            if float(np.linalg.norm(sum(np.array(verts[i][:2]) for i in face) / 3.0 - centre)) >= hole_m]
+    used = sorted({index for face in kept for index in face})
+    remap = {old: new for new, old in enumerate(used)}
+    verts = [verts[index] for index in used]
+    faces = [[remap[index] for index in face] for face in kept]
+    pinned = {remap[index] for index in used if index >= rings * segments}
+    bodies = " ".join("world" if index in pinned else "tissue_panel"
+                      for index in range(len(verts)))
+    body_xml = (
+        '\n    <body name="tissue_panel" pos="0 0 0">'
+        '\n      <inertial pos="0 0 0" mass="0.0024" diaginertia="4e-08 4e-08 4e-08"/>'
+        '\n      <joint type="slide" axis="1 0 0"/>'
+        '\n      <joint type="slide" axis="0 1 0"/>'
+        '\n      <joint type="slide" axis="0 0 1"/>'
+        '\n    </body>'
+    )
+    flex_xml = (
+        '\n  <deformable>'
+        f'\n    <flex name="tissue" radius="0.0004" body="{bodies}"'
+        f'\n          vertex="{" ".join("%.6f %.6f %.6f" % vertex for vertex in verts)}"'
+        f'\n          element="{" ".join(str(index) for face in faces for index in face)}">'
+        '\n      <elasticity/>'
+        '\n    </flex>'
+        '\n  </deformable>'
+    )
+    return body_xml, flex_xml
+
+
 def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.ndarray | None = None,
               dynamic_tips: bool = False, hole_at: np.ndarray | None = None) -> str:
     """The scene, generated so the thread length and needle shape stay parameters."""
@@ -209,7 +267,13 @@ def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.nda
             centre[1],
             NEEDLE_RADIUS * math.sin(math.radians(-NEEDLE_SWEEP_DEG / 2)) + centre[2])
     tissue_xml = ""
-    if tissue:
+    deformable_xml = ""
+    tissue_equality = ""
+    if tissue and hole_at is not None:
+        tissue_xml, deformable_xml = _membrane_xml(
+            np.asarray(hole_at, dtype=float)[:2], MEMBRANE_Z)
+        tissue_equality = '\n    <flex flex="tissue"/>'
+    elif tissue:
         tissue_xml = f'''
     <flexcomp name="tissue" type="grid" dim="2" count="5 5 1" spacing="0.006 0.006 0.004"
               pos="{ENTRY_TARGET_XY[0] - 0.012:.4f} {ENTRY_TARGET_XY[1] - 0.012:.4f} {MEMBRANE_Z:.4f}"
@@ -267,7 +331,7 @@ def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.nda
       {_needle_xml()}
       {thread_xml}
     </body>{tissue_xml}
-  </worldbody>
+  </worldbody>{deformable_xml}
   <equality>
     <!-- The needle rests in a tray until an instrument lifts it. The grasp
          itself is a kinematic carry in the environment, not a constraint: the
@@ -276,7 +340,7 @@ def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.nda
          that does and does not buy. -->
     <weld name="tray_hold" body1="tray" body2="needle" active="true" solref="0.002 1"/>
     <weld name="graspA" body1="tipA" body2="needle" active="false" solref="0.02 1"/>
-    <weld name="graspB" body1="tipB" body2="needle" active="false" solref="0.02 1"/>
+    <weld name="graspB" body1="tipB" body2="needle" active="false" solref="0.02 1"/>{tissue_equality}
   </equality>{actuators}
 </mujoco>
 '''
@@ -427,8 +491,32 @@ class SutureEnv:
         model.opt.timestep = 1.0 / SIM_HZ
         # The membrane is appended last, so every joint that existed before keeps
         # its address and the new panel's slides sit at the end.
-        data.qpos[:old_model.nq] = old_data.qpos[:old_model.nq]
-        data.qvel[:old_model.nv] = old_data.qvel[:old_model.nv]
+        # The membrane contributes a different number of joints before and after
+        # the cut, so a flat copy of qpos is wrong past it. Joints are matched by
+        # the body they belong to and their order within that body, which is the
+        # one thing the two models share.
+        def joint_key(model, joint):
+            body = model.jnt_bodyid[joint]
+            name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body) or ""
+            same_body = [j for j in range(model.njnt) if model.jnt_bodyid[j] == body]
+            return (name, same_body.index(joint))
+
+        old_map = {joint_key(old_model, j): j for j in range(old_model.njnt)}
+        for joint in range(model.njnt):
+            key = joint_key(model, joint)
+            if key not in old_map:
+                continue
+            source = old_map[key]
+            width_q = {mujoco.mjtJoint.mjJNT_FREE: 7, mujoco.mjtJoint.mjJNT_BALL: 4}.get(
+                int(model.jnt_type[joint]), 1)
+            width_v = {mujoco.mjtJoint.mjJNT_FREE: 6, mujoco.mjtJoint.mjJNT_BALL: 3}.get(
+                int(model.jnt_type[joint]), 1)
+            new_q = model.jnt_qposadr[joint]
+            old_q = old_model.jnt_qposadr[source]
+            data.qpos[new_q:new_q + width_q] = old_data.qpos[old_q:old_q + width_q]
+            new_v = model.jnt_dofadr[joint]
+            old_v = old_model.jnt_dofadr[source]
+            data.qvel[new_v:new_v + width_v] = old_data.qvel[old_v:old_v + width_v]
         data.mocap_pos[:] = old_data.mocap_pos[:]
         data.mocap_quat[:] = old_data.mocap_quat[:]
         for name in ("tray_hold", "graspA", "graspB"):
@@ -436,6 +524,13 @@ class SutureEnv:
             new_id = model.equality(name).id
             model.eq_data[new_id] = old_model.eq_data[old_id]
             data.eq_active[new_id] = old_data.eq_active[old_id]
+        # A rebuild that changes nothing looks exactly like a rebuild that worked:
+        # the episode runs, the counters move, and the numbers come back the same.
+        # The membrane must actually be a different membrane afterwards.
+        if self.has_tissue:
+            assert model.nflexvert != old_model.nflexvert, (
+                "the rebuild did not change the membrane: "
+                f"{old_model.nflexvert} vertices before and after")
         self.model, self.data = model, data
         self._assign_collision_bits()
         self.needle_qpos = self.model.jnt_qposadr[self.model.joint("needle_free").id]
