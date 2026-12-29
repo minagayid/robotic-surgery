@@ -143,15 +143,19 @@ class SuturingTests(unittest.TestCase):
     def test_a_dynamic_tip_with_servos_can_do_the_same_task(self) -> None:
         """Seeds 705, 700, 701 on the weld path: expected failure since 29 Dec.
 
-        The thread now really hangs from the needle's tail (`c1c8705`), and the weld
-        cannot drive the needle through the membrane with it there. Measured: 705 and
-        700 hand over and never puncture (bite 0.0 mm, no entry error), and 701
-        reports a completion with a 230.8 mm bite and a 264.5 mm entry error - a lost
-        needle, not a puncture. The bound below is kept so that a future pass means
-        the drive works, not that a needle wandered. The reason none of them puncture
-        is structural: the dynamic tip has three slide joints and no rotation, so the
-        roll the drive needs is never applied (13.0 degrees swept against 42.4 on the
-        kinematic path).
+        The cause is the dynamic tip's missing rotation, not the thread. This note
+        used to say the thread hanging from the tail (c1c8705) was what broke the
+        weld path; that was replaced the same day by 457b32f (the weld relpose was
+        written into the wrong eq_data slots, with the quaternion in x y z w order
+        where MuJoCo reads w x y z) and d0ac617 (three slide joints and no rotation,
+        so the roll the drive needs is never applied: 13.0 degrees swept against
+        42.4 on the kinematic path).
+
+        Measured with both faults standing: 705 and 700 hand over and never puncture
+        (bite 0.0 mm, no entry error), and 701 reports a completion with a 230.8 mm
+        bite and a 264.5 mm entry error - a lost needle, not a puncture. The bound
+        below is kept so that a future pass means the drive works, not that a needle
+        wandered.
         """
         from suture_env import SutureEnv
         from suture_expert import run_episode

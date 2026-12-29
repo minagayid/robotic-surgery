@@ -82,28 +82,31 @@ class WeldTests(unittest.TestCase):
 
     @unittest.expectedFailure
     def test_handover_completes_with_the_weld_carrying(self) -> None:
-        """Expected failure since 29 Dec: the thread now really hangs from the needle.
+        """Expected failure since 29 Dec: the dynamic tip cannot roll the needle.
 
-        Until then the thread was a chain placed 65 mm from the needle's eye with no
-        attachment, so it weighed nothing on the needle and this path passed. Welded
-        to the tail it does: eighteen 0.08 g links, more than the 1.2 g needle. What
-        that does to the weld path, measured on 29 Dec:
+        This note used to blame the thread, which began hanging from the needle's
+        tail in c1c8705. That attribution was replaced the same day: the weld path
+        does not fail because 1.44 g of thread steers the needle, it fails because
+        the tip has no rotational degree of freedom. Two later measurements
+        supersede it, and they are the ones to read:
 
-        - seed 700 and seed 705 hand the needle over and never puncture it: bite
-          0.0 mm, no entry error at all.
-        - seed 701 reports a completion that is not one: bite 230.8 mm, entry error
-          264.5 mm. A needle 264 mm from where it was aimed has gone somewhere else.
-        - a traced run of seed 700 goes NaN in the needle's free joint at 4.008 s.
+        - 457b32f: MuJoCo's weld was never broken. The relative pose was being
+          written into eq_data[0:3] instead of [3:6], and the quaternion as x y z w
+          where MuJoCo reads w x y z. Corrected, the weld holds - a 1.2 g body
+          1.0 m from the tool settles at 0.0500 m - and the path still does not
+          puncture.
+        - d0ac617: the dynamic tip is three slide joints with three position
+          servos, and `_place_tips` writes only ctrl[0:3] and ctrl[3:6], so the
+          roll the drive depends on is never applied to it. Measured on seed 700:
+          13.0 degrees swept on this path against 42.4 on the kinematic one.
 
-        The kinematic path is unaffected and measured: 10 of 10 complete, entry error
-        0.614 mm mean. The root cause is structural rather than a tuning problem: the
-        dynamic tip is three slide joints with three position servos, and the roll the
-        drive depends on is never applied to it - `_place_tips` writes only ctrl[0:3]
-        and ctrl[3:6]. Measured on seed 700, the needle sweeps 13.0 degrees on this
-        path against 42.4 on the kinematic one. The tip needs a rotational degree of
-        freedom before the weld can carry a needle through tissue. Recorded in
-        docs/SUTURING_TASK.md rather than hidden by reverting the thread. The entry bound below is deliberate: it is what a real fix has to
-        clear, so a future pass cannot be a needle that wandered to a large bite.
+        What is measured on this path with both faults standing: seeds 700 and 705
+        hand the needle over and never puncture it (bite 0.0 mm, no entry error),
+        and seed 701 reports a completion that is not one (bite 230.8 mm, entry
+        error 264.5 mm). The kinematic path is unaffected: 10 of 10 complete,
+        0.614 mm mean entry error. The entry bound below is deliberate - it is what
+        a real fix has to clear, so a future pass cannot be a needle that wandered
+        to a large bite.
         """
 
         for seed in (700, 701):

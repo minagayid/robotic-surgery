@@ -113,7 +113,9 @@ WOUND_CHANNEL_DEPTH = 0.0080
 # (a 4-0 suture is about 4 mg per 4 mm) did not make the task better, it made the
 # kinematic expert stop completing altogether - bite 0.5 mm on every seed - so the
 # mass stays where the task was tuned, and the weight is recorded as a known
-# steering force on the needle rather than treated as negligible.
+# steering force on the kinematic path rather than treated as negligible. It is
+# not the reason the weld path fails: that is the dynamic tip's missing rotation
+# (d0ac617), with the weld relpose itself corrected in 457b32f.
 THREAD_LINK_MASS = 0.00008
 THREAD_SEGMENTS = 18
 THREAD_SEGMENT = 0.004
