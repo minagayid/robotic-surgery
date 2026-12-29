@@ -141,13 +141,14 @@ class SuturingTests(unittest.TestCase):
 
     @unittest.expectedFailure
     def test_a_dynamic_tip_with_servos_can_do_the_same_task(self) -> None:
-        """Seeds 705, 700, 701: worst entry error 2.647 mm against a 3.0 mm bound.
+        """Seeds 705, 700, 701 on the weld path: expected failure since 29 Dec.
 
-        This was an expected failure at 3.659 mm. It passes now because the
-        membrane is held: it was a pinned border with a loose interior free-falling
-        onto the floor, and the needle was passing through a plane 30 mm above the
-        tissue. Measured with the held membrane: 700 2.460 mm, 705 2.623 mm, 701
-        2.647 mm. The worst seed is what the assertion holds to.
+        The thread now really hangs from the needle's tail (`c1c8705`), and the weld
+        cannot drive the needle through the membrane with it there. Measured: 705 and
+        700 hand over and never puncture (bite 0.0 mm, no entry error), and 701
+        reports a completion with a 230.8 mm bite and a 264.5 mm entry error - a lost
+        needle, not a puncture. The bound below is kept so that a future pass means
+        the drive works, not that a needle wandered.
         """
         from suture_env import SutureEnv
         from suture_expert import run_episode

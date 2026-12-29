@@ -86,12 +86,20 @@ class WeldTests(unittest.TestCase):
 
         Until then the thread was a chain placed 65 mm from the needle's eye with no
         attachment, so it weighed nothing on the needle and this path passed. Welded
-        to the tail it does: eighteen 0.08 g links, more than the 1.2 g needle, and a
-        servo-held needle carrying them diverges (NaN at about 4 s on seed 700) and
-        the episode does not complete. The kinematic path is unaffected and measured:
-        10/10 complete. Making the weld path carry the thread's weight is its own
-        piece of work, and it is recorded in docs/SUTURING_TASK.md rather than hidden
-        by reverting the thread.
+        to the tail it does: eighteen 0.08 g links, more than the 1.2 g needle. What
+        that does to the weld path, measured on 29 Dec:
+
+        - seed 700 and seed 705 hand the needle over and never puncture it: bite
+          0.0 mm, no entry error at all.
+        - seed 701 reports a completion that is not one: bite 230.8 mm, entry error
+          264.5 mm. A needle 264 mm from where it was aimed has gone somewhere else.
+        - a traced run of seed 700 goes NaN in the needle's free joint at 4.008 s.
+
+        The kinematic path is unaffected and measured: 10 of 10 complete, entry error
+        0.614 mm mean. Making the weld path carry the thread's weight is its own piece
+        of work, recorded in docs/SUTURING_TASK.md rather than hidden by reverting the
+        thread. The entry bound below is deliberate: it is what a real fix has to
+        clear, so a future pass cannot be a needle that wandered to a large bite.
         """
 
         for seed in (700, 701):
@@ -100,6 +108,9 @@ class WeldTests(unittest.TestCase):
             self.assertTrue(result["handover"],
                             f"seed {seed}: the second instrument never took the needle")
             self.assertTrue(result["complete"], f"seed {seed}: the episode did not complete")
+            self.assertIsNotNone(result["entry_error_mm"], f"seed {seed}: no entry measured")
+            self.assertLess(result["entry_error_mm"], 3.0,
+                            f"seed {seed}: entry error {result['entry_error_mm']:.3f} mm")
 
 
 if __name__ == "__main__":

@@ -42,20 +42,28 @@ Ten seeded episodes, the scripted expert, all of it in this repository:
 | Handover (second instrument holds it, first does not) | 10 / 10 |
 | Puncture | 10 / 10 |
 | Median steps | 323 (6.5 s of simulated time) |
-| Entry point error, mean and worst | 0.725 mm |
-| Bite depth below the membrane | 2.0 mm |
+| Entry point error, mean and worst | 0.614 mm mean, 0.644 mm worst |
+| Bite depth below the membrane | 2.155 mm mean, 2.176 mm worst |
 | Maximum remote-centre-of-motion error | 0.00e+00 mm |
-| Membrane deformation at the puncture | 4.5 mm |
+| Membrane deformation at the puncture | 0.16 mm mean, 0.50 mm worst |
 | Thread stretch at the end | 1.000 x rest length |
-| Wall clock | 10 episodes in 1.8 s |
+| Thread attached to the needle's tail | yes, measured at the tail |
+| Wall clock | 10 episodes in 2.6 s |
+
+Measured 2026-12-29 on seeds 700 to 709, after the thread was attached to the
+needle's tail (`c1c8705`). Before that commit the thread hung 65 mm from the eye
+and rode along as a passenger; every figure in this table before today was
+measured on a thread that was not attached, and the path still completes 10 of 10
+with one that is.
 
 Two of those numbers deserve suspicion rather than pride.
 
-The **entry error is identical across seeds** because the expert recomputes each
-grasp site from the needle's actual pose, so a needle that starts 1.5 mm off
-still gets grasped and still enters at the same point. The number measures the
-geometry of the drive, not robustness to a mis-placed needle. A policy that had
-to find the needle would show a spread here; this one does not.
+The **entry error is not a robustness measure**, and it moves by 0.05 mm across
+ten seeds (0.595 to 0.644 mm) because the expert recomputes each grasp site from
+the needle's actual pose, so a needle that starts 1.5 mm off still gets grasped
+and still enters at almost the same point. The number measures the geometry of
+the drive, not robustness to a mis-placed needle. A policy that had to find the
+needle would show a spread here; this one does not.
 
 The **remote-centre error is zero by construction**, not by achievement. The tip
 is placed by the same analytic cone kinematics the PyBullet environment commands,
@@ -81,12 +89,13 @@ This is the part that matters more than the table.
   bites, apposition and a knot; those need a wound channel and a thread friction
   law this repository does not have. What is measured is one puncture and a bite
   depth.
-* **The thread does not touch anything.** Its segments carry `contype="0"` and
-  `conaffinity="0"`, so it follows the needle through the puncture without
-  colliding with the membrane or with itself. Its friction, its bending stiffness
-  and its tendency to pull the needle are not simulated. Its length is preserved
-  by the joint chain, and the reported stretch is the check that the chain did
-  not come apart.
+* **The thread collides, but it is not thread.** Its segments collide with the
+  membrane and the needle and not with themselves (a capsule chain that collides
+  with its own neighbours fights every contact it makes), and it hangs from the
+  needle's tail since `c1c8705`. Its friction, its bending stiffness and its
+  tendency to pull the needle are still not modelled: the chain is 18 capsules on
+  ball joints, and its length is preserved by the joints rather than by a
+  material. The reported stretch is the check that the chain did not come apart.
 * **The wrist is commanded.** Orientation is set by the controller. Torque
   limits, cable slack, the real range of a wrist and the cost of rolling a
   loaded instrument are absent, so no number here is a claim about what an
@@ -104,10 +113,21 @@ weld to it has nowhere to put a force. A tip with mass and spring servos does.
 
 | | mocap tip | dynamic tip |
 |---|---|---|
-| Complete, seeded episodes | 10 / 10 | 2 / 2 |
-| Entry error | 0.725 mm | 1.067 mm |
-| Bite depth | 2.0 mm | 1.87 mm |
-| Steps | 323 | 323 |
+| Complete, seeded episodes | 10 / 10 | 1 / 3, and that one is not a puncture |
+| Entry error | 0.614 mm | 264.5 mm on the seed that reports a completion, no entry at all on the other two |
+| Bite depth | 2.155 mm | 230.8 mm on that seed, 0.0 mm on the others |
+| Steps | 323 | 259 / 338 / 366 |
+
+Measured 2026-12-29, seeds 705 / 700 / 701, after the thread was attached to the
+tail. Before that the dynamic tip completed two of two with a 1.067 mm entry
+error and a 1.87 mm bite - a thread that weighed nothing on the needle. With one
+that hangs from it, the weld path does not drive the needle through the membrane:
+705 and 700 hand the needle over and never puncture it (bite 0.0 mm, no entry
+measured), and 701 reports a completion whose bite is 230.8 mm and whose entry
+error is 264.5 mm, which is a needle that has gone somewhere else rather than a
+puncture. A traced run also goes NaN in the needle's free joint at 4.008 s. The
+numbers in this table are the reason the dynamic-tip tests are expected failures,
+and the reason they are marked rather than hidden.
 
 The dynamic tip is slower and slightly less accurate, which is the right
 direction: the difference is the servo compliance, and it is the first number in
@@ -204,7 +224,7 @@ to change.
 python3 sim/mujoco/suture_expert.py --episodes 10        # the table above
 python3 sim/mujoco/suture_expert.py --no-thread          # without the thread
 python3 sim/mujoco/suture_expert.py --no-tissue          # needle, handover, no membrane
-python3 -m unittest tests.surgical.test_suturing         # 6 tests, under a second
+python3 -m unittest tests.surgical.test_suturing tests.surgical.test_suture_weld   # 15 tests, about 3 s
 ```
 
 
@@ -215,17 +235,27 @@ Run with `python3 -m unittest tests.surgical.test_suturing tests.surgical.test_a
 
 Two facts a reader of a green suite would otherwise assume away:
 
-- `test_a_dynamic_tip_with_servos_can_do_the_same_task` runs seeds 705, 700 and
-  701 and holds the worst of the three to the 3.0 mm bound. Measured: 705
-  2.623 mm, 700 2.924 mm, 701 3.659 mm. One of three exceeds the bound, so the
-  bound is not met and the test is an expected failure until the membrane has a
-  real hole. It was 7.374 mm before the thread's collisions were turned on, and
-  that change is what moved it - the thread now drags on the tissue during the
-  drive.
-- The grasp weld is now asserted directly: `tests/surgical/test_suture_weld.py`
+- Two tests are expected failures, both on the dynamic-tip weld path, and both
+  for the same measured reason: with the thread really hanging from the needle's
+  tail, the weld cannot drive the needle through the membrane.
+  `test_a_dynamic_tip_with_servos_can_do_the_same_task` runs seeds 705, 700 and
+  701: 705 and 700 hand over and never puncture (bite 0.0 mm, entry error not
+  measured), and 701 reports a completion with a 230.8 mm bite and a 264.5 mm
+  entry error, which is a lost needle rather than a puncture. `
+  test_handover_completes_with_the_weld_carrying` fails the same way, and a
+  traced run of it goes NaN in the needle's free joint at 4.008 s. Both markers
+  stay until the weld's relative pose is settled; the measurements are in
+  `docs/SUTURING_TASK.md`.
+- The grasp weld is asserted directly: `tests/surgical/test_suture_weld.py`
   reads `eq_active[graspA]` at every step of the carry, so a kinematic carry that
   only looks like a grasp cannot pass. Reverting the activation fix turns both
   tests in that file red; both runs are in the handover report.
+
+The paragraph that used to sit here held the dynamic-tip entry error to a 3.0 mm
+bound across three seeds (7.374 mm before the thread's collisions, 2.623 / 2.924 /
+3.659 mm after) and said the marker was gone. It is back, and the numbers above
+are why: those three figures were measured with a thread that was not attached to
+the needle.
 
 ## Where the 7.374 mm entry error comes from
 
