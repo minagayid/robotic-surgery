@@ -44,6 +44,66 @@ class SimulatedOperator:
         self.confirmations.append((step_id, now_ns))
         return True
 
+    def recover(self, step_id: str, reasons: tuple[str, ...], state: Mapping[str, Any]) -> "RecoveryAction | None":
+        """No recovery by default: a case that stops stays stopped unless a human acts."""
+        return None
+
+
+@dataclass(frozen=True)
+class RecoveryAction:
+    """One explicit operator action, named, with what it claims to resolve."""
+
+    name: str
+    description: str
+    clears: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"action": self.name, "description": self.description, "clears": list(self.clears)}
+
+
+# Which abort reasons an operator action can actually resolve in this simulation,
+# and the action that resolves them. A reason that is not here cannot be resumed
+# from, and the case says so rather than resuming into a state it cannot represent.
+RESOLVABLE_BY = {
+    "projected_blood_loss_above_limit": "control_bleeding",
+    "blood_loss_above_limit": "control_bleeding",
+    "calibration_not_registered": "re_register_calibration",
+}
+
+
+@dataclass
+class RecoveringOperator(SimulatedOperator):
+    """An operator who acts on a stopped case, and records what they did.
+
+    It only ever offers an action for a reason this simulation can represent, and
+    the engine verifies the state actually changed before the case resumes. The
+    operator is not allowed to wave a condition away.
+    """
+
+    def recover(self, step_id: str, reasons: tuple[str, ...], state: Mapping[str, Any]) -> "RecoveryAction | None":
+        resolvable = [reason for reason in reasons if reason in RESOLVABLE_BY]
+        if not resolvable or len(resolvable) != len(reasons):
+            return None
+        actions = {RESOLVABLE_BY[reason] for reason in resolvable}
+        if len(actions) != 1:
+            return None
+        action = actions.pop()
+        if action == "control_bleeding":
+            if not state.get("hemostasis_instrument"):
+                return None
+            return RecoveryAction(
+                "control_bleeding",
+                f"close the open vessel with {state['hemostasis_instrument']}",
+                tuple(resolvable),
+            )
+        if action == "re_register_calibration":
+            return RecoveryAction(
+                "re_register_calibration",
+                "re-register the camera and re-attest the calibration id",
+                tuple(resolvable),
+            )
+        return None
+
 
 @dataclass
 class SimulatedCareTeam:
@@ -102,6 +162,13 @@ class ProcedureReport:
     blood_loss_ml: float = 0.0
     bleeding_controlled: bool = False
     loss_at_control_ml: float = 0.0
+    # Every stop is kept, even when the case resumes: what stopped it, what was on
+    # the field, what was open and how much had been lost at that moment. A record
+    # that reads as if the case never stopped is worse than no recovery at all.
+    interruptions: list[dict[str, Any]] = field(default_factory=list)
+    recoveries: list[dict[str, Any]] = field(default_factory=list)
+    recovery_refused: tuple[str, ...] = ()
+    resumed: bool = False
     decisions: int = 0
     decision_statuses: Mapping[str, int] = field(default_factory=dict)
     counts_reconciled: bool = False
@@ -130,6 +197,10 @@ class ProcedureReport:
             "blood_loss_ml": round(self.blood_loss_ml, 4),
             "bleeding_controlled": self.bleeding_controlled,
             "loss_at_control_ml": round(self.loss_at_control_ml, 4),
+            "interruptions": list(self.interruptions),
+            "recoveries": list(self.recoveries),
+            "recovery_refused": list(self.recovery_refused),
+            "resumed": self.resumed,
             "decisions": self.decisions,
             "decision_statuses": dict(self.decision_statuses),
             "counts_reconciled": self.counts_reconciled,
@@ -296,7 +367,17 @@ class ProcedureEngine:
         if not ok:
             raise StepAborted(phase.phase_id, reasons)
         for step in phase.steps:
-            self._run_step(phase, step)
+            attempt = 0
+            while True:
+                try:
+                    self._run_step(phase, step)
+                    break
+                except StepAborted as exc:
+                    attempt += 1
+                    # One attempt per step. A case that stops again after the
+                    # operator acted is not resumed again on the same step.
+                    if attempt > 1 or not self._recover(phase, step, exc):
+                        raise
         self.report.phases_completed.append(phase.phase_id)
         self._event({"type": "phase_completed", "phase_id": phase.phase_id})
 
@@ -468,6 +549,111 @@ class ProcedureEngine:
             measured["nearest_structure_mm"] = round(nearest[1] * 1000.0, 3)
         _ = expected
         return measured
+
+    # -------------------------------------------------------------- recovery
+    def _recover(self, phase: PhaseSpec, step: StepSpec, exc: StepAborted) -> bool:
+        """Offer the operator the chance to act, and resume only if it really worked.
+
+        The interruption is recorded first and unconditionally: the case stopped,
+        here is why, here is what was on the field and what was open. Then the
+        operator may offer one named action. The action has to resolve every reason
+        the case stopped for, the engine has to be able to verify the state actually
+        changed, and anything else is refused with the reason written down.
+        """
+        self.report.interruptions.append({
+            "step_id": exc.step_id,
+            "phase_id": phase.phase_id,
+            "reasons": list(exc.reasons),
+            "at_ns": self.patient.time_ns,
+            "active_instrument": str(getattr(self, "_last_instrument", "") or ""),
+            "on_field": sorted(self.instruments.field),
+            "blood_loss_ml": round(self.patient.blood_loss_ml, 3),
+            "open_vessels": sorted(self.patient.open_vessels),
+        })
+        self._event({
+            "type": "case_interrupted",
+            "step_id": exc.step_id,
+            "reasons": list(exc.reasons),
+            "open_vessels": sorted(self.patient.open_vessels),
+            "blood_loss_ml": round(self.patient.blood_loss_ml, 3),
+        })
+
+        state = {
+            "hemostasis_instrument": self.pack.hemostasis_instrument,
+            "blood_loss_ml": self.patient.blood_loss_ml,
+            "open_vessels": sorted(self.patient.open_vessels),
+            "calibration_id": self.patient.calibration_id,
+        }
+        action = self.operator.recover(exc.step_id, tuple(exc.reasons), state)
+        if action is None:
+            # A case with no recovery-capable operator on the console has not been
+            # refused anything: there was nobody to act. Say that, and say why when
+            # there was somebody and they could not fix it.
+            if isinstance(self.operator, RecoveringOperator):
+                self.report.recovery_refused = tuple(
+                    f"recovery_not_offered:{reason}" for reason in exc.reasons
+                )
+                self._event({"type": "recovery_not_offered", "step_id": exc.step_id, "reasons": list(exc.reasons)})
+            return False
+
+        unresolvable = [reason for reason in exc.reasons if reason not in action.clears]
+        if unresolvable:
+            self.report.recovery_refused = tuple(f"recovery_cannot_clear:{reason}" for reason in unresolvable)
+            self._event({"type": "recovery_refused", "step_id": exc.step_id, "reasons": unresolvable})
+            return False
+
+        applied = self._apply_recovery(action)
+        if applied is not None:
+            self.report.recovery_refused = (applied,)
+            self._event({"type": "recovery_refused", "step_id": exc.step_id, "reason": applied})
+            return False
+
+        self.report.recoveries.append({
+            "step_id": exc.step_id,
+            "phase_id": phase.phase_id,
+            "action": action.name,
+            "description": action.description,
+            "operator": self.operator.operator_id,
+            "credential": self.operator.credential,
+            "at_ns": self.patient.time_ns,
+            "blood_loss_ml": round(self.patient.blood_loss_ml, 3),
+            "open_vessels": sorted(self.patient.open_vessels),
+            "calibration_id": self.patient.calibration_id,
+        })
+        self.report.resumed = True
+        self._event({
+            "type": "case_resumed",
+            "step_id": exc.step_id,
+            "action": action.name,
+            "operator": self.operator.operator_id,
+            "blood_loss_ml": round(self.patient.blood_loss_ml, 3),
+            "open_vessels": sorted(self.patient.open_vessels),
+        })
+        return True
+
+    def _apply_recovery(self, action: RecoveryAction) -> str | None:
+        """Do what the action says, then check the state really changed.
+
+        Returns a refusal reason when it did not, so a resume can never rest on an
+        action the simulation cannot represent.
+        """
+        if action.name == "control_bleeding":
+            if not self.pack.hemostasis_instrument:
+                return "pack_names_no_hemostasis_instrument"
+            if not self.patient.open_vessels:
+                return "nothing_open_to_close"
+            self.patient.control_bleeding(self.pack.hemostasis_instrument)
+            self.report.bleeding_controlled = True
+            self.report.loss_at_control_ml = float(self.patient.loss_at_control_ml)
+            if self.patient.open_vessels or self.patient.bleed_rate_ml_per_s() > 0.0:
+                return "vessel_still_open_after_control"
+            return None
+        if action.name == "re_register_calibration":
+            self.patient.calibration_id = "registered"
+            if self.patient.calibration_id != "registered":
+                return "calibration_did_not_take"
+            return None
+        return f"unknown_recovery_action:{action.name}"
 
     def _safe_retract(self) -> None:
         try:

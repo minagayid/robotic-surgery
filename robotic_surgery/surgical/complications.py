@@ -28,6 +28,8 @@ class Complication:
     name: str
     description: str
     apply: Callable[[SurgicalSession], None]
+    # Whether the case runs with an operator who acts on a stop and resumes it.
+    recovering: bool = False
 
 
 def _stiffen(session: SurgicalSession, factor: float) -> None:
@@ -99,11 +101,20 @@ SCENARIOS: tuple[Complication, ...] = (
                  _vessel_under_tip),
     Complication("vessel_bleed_sensor_fault", "an open vessel and a failing force sensor",
                  _combine(_vessel_under_tip, _fail_force_sensor)),
+    Complication("vessel_bleed_recovered",
+                 "an open vessel, and an operator who closes it and resumes the case",
+                 _vessel_under_tip, recovering=True),
+    Complication("sensor_fault_recovering",
+                 "a failing force sensor and an operator who cannot fix it, so the case says it cannot resume",
+                 _fail_force_sensor, recovering=True),
 )
 
 
 def run_scenario(procedure_id: str, complication: Complication) -> dict[str, object]:
-    session = SurgicalSession.start(procedure_id, memory_journal=True)
+    from .procedure.engine import RecoveringOperator
+
+    operator = RecoveringOperator() if complication.recovering else None
+    session = SurgicalSession.start(procedure_id, memory_journal=True, operator=operator)
     complication.apply(session)
     report = session.run()
     refused = sum(count for status, count in report.decision_statuses.items()
@@ -122,6 +133,10 @@ def run_scenario(procedure_id: str, complication: Complication) -> dict[str, obj
         "bleeding_controlled": report.bleeding_controlled,
         "loss_at_control_ml": round(report.loss_at_control_ml, 3),
         "hemostasis_instrument": session.pack.hemostasis_instrument,
+        "resumed": report.resumed,
+        "interruptions": list(report.interruptions),
+        "recoveries": list(report.recoveries),
+        "recovery_refused": list(report.recovery_refused),
         "decisions": report.decisions,
         "refused": refused,
         "approved": report.decision_statuses.get("approved", 0),
@@ -171,6 +186,7 @@ def summarise_matrix(matrix: dict[str, list[dict[str, object]]]) -> dict[str, ob
                 "force_over_cap": any(case["force_over_cap"] for case in cases),
                 "abnormal": len(abnormal),
                 "abnormal_aborted": sum(1 for case in abnormal if case["status"] == "aborted"),
+                "abnormal_resumed": sum(1 for case in abnormal if case.get("resumed")),
                 "bleed_loss_ml": bleeding["blood_loss_ml"] if bleeding else None,
                 "nominal_closure": bool(nominal["closure_permitted"]),
             }
@@ -194,12 +210,13 @@ def render_matrix(summary: dict[str, object]) -> str:
 
 
 def render(rows: list[dict[str, object]]) -> str:
-    header = ("| Scenario | Case status | Peak force / cap | Blood loss / cap | Bleeding | Refused | Aborted | Counts | Active at abort | On field | Closure |\n"
-              "| --- | --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |\n")
+    header = ("| Scenario | Case status | Peak force / cap | Blood loss / cap | Bleeding | Recovery | Refused | Aborted | Counts | Active at abort | On field | Closure |\n"
+              "| --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |\n")
     lines = [
         f"| {row['scenario']} | {row['status']} | {row['max_force_n']:.2f} / {row['force_cap_n']:.2f} N "
         f"| {row['blood_loss_ml']:.2f} / {row['blood_loss_cap_ml']:.2f} ml "
         f"| {'controlled' if row.get('bleeding_controlled') else ('not controlled' if row['blood_loss_ml'] > 0 else '-')} "
+        f"| {'resumed' if row.get('resumed') else ('refused' if row.get('recovery_refused') else '-')} "
         f"| {row['refused']} / {row['decisions']} | {', '.join(row['abort_reason']) or '-'} "
         f"| {'reconciled' if row['counts_reconciled'] else 'unreconciled'} "
         f"| {row.get('active_instrument_at_abort') or '-'} "

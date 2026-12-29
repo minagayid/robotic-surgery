@@ -39,6 +39,7 @@ class SurgicalSession:
         case_id: str | None = None,
         speed_scale: float = 1.0,
         memory_journal: bool = False,
+        operator: SimulatedOperator | None = None,
     ) -> "SurgicalSession":
         pack = load_procedure(procedure_id)
         model = robot_for_specialty(pack.specialty)
@@ -71,7 +72,7 @@ class SurgicalSession:
             supervisor=supervisor,
             patient=patient,
             journal=journal,
-            operator=SimulatedOperator(),
+            operator=operator or SimulatedOperator(),
             care_team=SimulatedCareTeam(supervisor.interlocks),
             speed_scale=speed_scale,
         )

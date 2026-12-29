@@ -113,6 +113,10 @@ class SimulatedPatientSide:
     # vessel that has been punctured keeps bleeding after the tip leaves it: there
     # is no coagulation in this model and nothing closes a vessel again.
     open_vessels: dict[str, float] = field(default_factory=dict)
+    # Vessels a control action has closed. A closed vessel stays closed: without
+    # this the tip sitting in it would open it again on the next step and the
+    # control would look like it never happened.
+    closed_vessels: set[str] = field(default_factory=set)
     bleeding_controlled: bool = False
     loss_at_control_ml: float = 0.0
     history: list[ExecutionRecord] = field(default_factory=list)
@@ -144,6 +148,7 @@ class SimulatedPatientSide:
         """
         closed = sorted(self.open_vessels)
         loss = self.blood_loss_ml
+        self.closed_vessels.update(closed)
         self.open_vessels.clear()
         self.bleeding_controlled = bool(closed)
         self.loss_at_control_ml = loss
@@ -157,6 +162,8 @@ class SimulatedPatientSide:
         """Open any vessel the tip has just pushed past its threshold."""
         tip = self.tip()
         for body in self.bodies:
+            if body.name in self.closed_vessels:
+                continue
             rate = body.bleed_rate_ml_per_s(tip)
             if rate > self.open_vessels.get(body.name, 0.0):
                 self.open_vessels[body.name] = rate
@@ -236,6 +243,7 @@ class SimulatedPatientSide:
             "blood_loss_ml": self.blood_loss_ml,
             "open_vessels": dict(self.open_vessels),
             "bleeding_controlled": self.bleeding_controlled,
+            "closed_vessels": sorted(self.closed_vessels),
             "loss_at_control_ml": self.loss_at_control_ml,
             "calibration_id": self.calibration_id,
             "instrument_id": self.instrument_id,

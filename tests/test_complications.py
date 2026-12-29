@@ -78,6 +78,51 @@ class ComplicationTests(unittest.TestCase):
         self.assertFalse(row["bleeding_controlled"])
         self.assertEqual(row["loss_at_control_ml"], 0.0)
 
+    # --------------------------------------------------------------- recovery
+    def test_a_resolved_case_resumes_and_keeps_the_stop_on_the_record(self):
+        row = run_scenario("general_lap_chole", self.scenario("vessel_bleed_recovered"))
+        self.assertEqual(row["status"], "completed")
+        self.assertTrue(row["resumed"])
+        self.assertTrue(row["closure_permitted"])
+        # the stop is still there, with what was open at that moment
+        self.assertEqual(len(row["interruptions"]), 1)
+        stop = row["interruptions"][0]
+        self.assertIn("projected_blood_loss_above_limit", stop["reasons"])
+        self.assertTrue(stop["open_vessels"])
+        self.assertGreater(stop["blood_loss_ml"], 0.0)
+        self.assertTrue(stop["on_field"])
+        # and the action that resolved it is on the record with who did it
+        self.assertEqual(len(row["recoveries"]), 1)
+        action = row["recoveries"][0]
+        self.assertEqual(action["action"], "control_bleeding")
+        self.assertEqual(action["operator"], "sim-surgeon-01")
+        self.assertTrue(action["credential"])
+        self.assertEqual(action["open_vessels"], [])
+        self.assertAlmostEqual(action["blood_loss_ml"], row["loss_at_control_ml"], places=3)
+
+    def test_a_case_that_cannot_be_resolved_says_why(self):
+        row = run_scenario("general_lap_chole", self.scenario("sensor_fault_recovering"))
+        self.assertEqual(row["status"], "aborted")
+        self.assertFalse(row["resumed"])
+        self.assertTrue(row["recovery_refused"])
+        self.assertTrue(any("sensor_unhealthy" in reason for reason in row["recovery_refused"]))
+        self.assertEqual(len(row["recoveries"]), 0)
+
+    def test_a_case_with_no_operator_recovers_nothing_and_refuses_nothing(self):
+        """No recovery-capable operator on the console is not a refusal - it is nobody acting."""
+        row = run_scenario("general_lap_chole", self.scenario("vessel_bleed"))
+        self.assertFalse(row["resumed"])
+        self.assertEqual(row["recoveries"], [])
+        self.assertEqual(row["recovery_refused"], [])
+        self.assertEqual(len(row["interruptions"]), 1)
+
+    def test_a_pack_with_nothing_to_close_the_vessel_refuses_to_resume(self):
+        row = run_scenario("general_open_hernia", self.scenario("vessel_bleed_recovered"))
+        self.assertEqual(row["status"], "aborted")
+        self.assertFalse(row["resumed"])
+        self.assertTrue(row["recovery_refused"])
+        self.assertFalse(row["bleeding_controlled"])
+
     def test_the_loss_cap_comes_from_the_pack(self):
         row = run_scenario("general_lap_chole", self.scenario("vessel_bleed"))
         self.assertGreater(row["blood_loss_cap_ml"], 0.0)

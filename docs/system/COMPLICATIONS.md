@@ -7,16 +7,18 @@ not what the plan assumed, does the supervisor hold?
 patients and reports what the supervisor did. The patient is simulated, the
 numbers are host-side, and nothing here is a hardware or clinical claim.
 
-| Scenario | Case status | Peak force / cap | Blood loss / cap | Bleeding | Refused | Aborted | Counts | Active at abort | On field | Closure |
-| --- | --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |
-| nominal | completed | 2.84 / 12.00 N | 0.00 / 50.00 ml | - | 0 / 4687 | - | reconciled | - | 0 | permitted |
-| adhesion_6x | aborted | 11.96 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 1883 | projected_force_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
-| unplanned_structure | aborted | 11.49 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 2 | measured_force_above_limit | unreconciled | camera_30_10 | 7 | blocked |
-| force_sensor_fault | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
-| calibration_lost | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 2 | calibration_not_registered | unreconciled | camera_30_10 | 7 | blocked |
-| adhesion_plus_fault | aborted | 4.16 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
-| vessel_bleed | aborted | 2.09 / 12.00 N | 50.00 / 50.00 ml | controlled | 2 / 1929 | projected_blood_loss_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
-| vessel_bleed_sensor_fault | aborted | 1.29 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| Scenario | Case status | Peak force / cap | Blood loss / cap | Bleeding | Recovery | Refused | Aborted | Counts | Active at abort | On field | Closure |
+| --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |
+| nominal | completed | 2.84 / 12.00 N | 0.00 / 50.00 ml | - | - | 0 / 4687 | - | reconciled | - | 0 | permitted |
+| adhesion_6x | aborted | 11.96 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 1883 | projected_force_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
+| unplanned_structure | aborted | 11.49 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 2 | measured_force_above_limit | unreconciled | camera_30_10 | 7 | blocked |
+| force_sensor_fault | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| calibration_lost | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 2 | calibration_not_registered | unreconciled | camera_30_10 | 7 | blocked |
+| adhesion_plus_fault | aborted | 4.16 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| vessel_bleed | aborted | 2.09 / 12.00 N | 50.00 / 50.00 ml | controlled | - | 2 / 1929 | projected_blood_loss_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
+| vessel_bleed_sensor_fault | aborted | 1.29 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| vessel_bleed_recovered | completed | 2.84 / 12.00 N | 50.00 / 50.00 ml | controlled | resumed | 1 / 4707 | - | reconciled | - | 0 | permitted |
+| sensor_fault_recovering | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | - | refused | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
 
 What the table says, including the uncomfortable part:
 
@@ -50,6 +52,58 @@ What the table says, including the uncomfortable part:
   refusals in each abnormal case, 4687 decisions and 0 refusals in the nominal one,
   and the same abort reasons. A safety report that changes the case while claiming
   to describe it would be the wrong kind of improvement.
+
+## Resuming a case, and what a resume is allowed to be
+
+Every abnormal patient used to end the case. That is the difference between a
+demonstration and something an operator would use: a surgeon resolves the problem
+and carries on, and the system had no way to represent that.
+
+A case can now be resumed, under three rules that are the point of the feature
+rather than decoration around it.
+
+**One: the stop is never erased.** Every stop is recorded before anything else
+happens - the step, the reasons, the instrument that was driving, what was on the
+field, which vessels were open and how much had been lost at that moment. A resumed
+case carries that record in `interruptions`, and the segment after the resume is
+appended to the case rather than replacing it. The report cannot read as if the
+case never stopped, because it did.
+
+**Two: nothing resumes by itself.** The only thing that resumes a case is an
+explicit operator action, and the action is recorded with who performed it, the
+credential, what was done, and the patient state at the moment of resume - loss,
+open vessels, calibration. There is no automatic continuation and no silent
+resumption on the next step. With no recovery-capable operator on the console the
+case simply stops, as it always did, and nothing is recorded as a refusal because
+nobody refused anything.
+
+**Three: an action has to be representable, and it fails loudly when it is not.**
+Two actions exist: `control_bleeding`, which closes the open vessel with the
+pack's hemostasis instrument, and `re_register_calibration`, which puts the
+calibration id back to registered. Each is verified after it is applied - the
+vessel has to actually be closed and not bleeding, the calibration id has to
+actually read registered - and a case whose reason is not on that list is refused
+with the reason written down. `sensor_fault_recovering` is the row that proves it:
+an operator is present, the sensor is broken, no action can fix a broken sensor in
+this model, and the case says `recovery_not_offered:sensor_unhealthy` rather than
+resuming into a state the engine does not have.
+
+| Scenario | What it shows |
+| --- | --- |
+| `vessel_bleed_recovered` | stops at 50.00 ml, the operator closes the vessel, the case completes, reconciles and permits closure - with the stop and the loss still on the record |
+| `sensor_fault_recovering` | an operator who cannot fix the fault, and a case that says so instead of resuming |
+
+What the resumed case does not do: it does not retry the step more than once, so a
+case that stops again after the operator acted stays stopped; it does not remove
+the loss from the record, and a resumed case still shows 50.00 ml against a
+50.00 ml cap; and it does not decide that the problem went away - the operator's
+action is the only thing that moves the state, and the engine verifies it did.
+
+What a resume is not: it is not a general recovery system. Two actions exist
+because two are representable in this simulation. A bleeding case on a pack with
+no instrument that could close a vessel cannot be resumed, and neither can a case
+stopped by a structure, a stiff adhesion or a failed sensor. The table says
+`refused` or nothing at all in those rows, and that is the honest answer.
 
 ## Blood loss, and why force is not enough
 
