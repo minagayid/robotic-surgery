@@ -111,6 +111,29 @@ no instrument that could close a vessel cannot be resumed, and neither can a cas
 stopped by a structure, a stiff adhesion or a failed sensor. The table says
 `refused` or nothing at all in those rows, and that is the honest answer.
 
+## The question this simulation does not answer
+
+A case that resumed after the loss cap completes, reconciles, and permits closure.
+Its record carries the stop, the loss and the resume, so nothing reads as clean -
+but the case is closed.
+
+Whether a case that lost 50 ml against a 50 ml cap should be closable at all is a
+clinical policy question, and this simulation does not answer it and does not
+pretend to. The two positions are both defensible and neither is chosen here:
+
+- **It should be closable, because the record is the control.** The loss is on the
+  record with the moment it was controlled, the instrument that closed it, the
+  operator who confirmed the resume and the credential. A case whose numbers and
+  decisions are all recorded can be closed on the record rather than on a rule.
+- **It should not be closable, because closure is a decision about the patient, not
+  about the paperwork.** A loss past a cap is a clinical event whatever the record
+  says, and a system that lets a case close because the fields are filled would be
+  deciding a clinical question with a software rule.
+
+What would answer it: a surgeon's stated rule for closure after a controlled loss,
+or a regulator's. Not this repository, and not a default invented here. Until one of
+those exists the behaviour stays as it is and this page says why.
+
 ## Blood loss, and why force is not enough
 
 The simulated patient used to have no bleeding at all, and that made one class of
