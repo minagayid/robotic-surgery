@@ -114,7 +114,7 @@ def _close_on_site(env: SutureEnv, which: int, tol: float = 0.0008,
     return gap
 
 
-def run_episode(env: SutureEnv) -> dict:
+def run_episode(env: SutureEnv, draw: bool = False) -> dict:
     env.reset()
     needle_centre = np.array(env.data.xpos[env.needle_body], dtype=float)
 
@@ -164,8 +164,23 @@ def run_episode(env: SutureEnv) -> dict:
         if env.puncture and env.bite_depth_mm() >= 2.0:
             break
 
+    # 7. Optional: keep rolling past the puncture. This is the draw a stitch needs,
+    #    and it is off by default because it is a measurement, not a completed task:
+    #    the thread hangs from the tail and the tail sweeps past the wound without
+    #    entering it. `--draw` reports how near it came.
+    through_max, closest = 0.0, float("inf")
+    if draw:
+        # Out to 255 degrees: the tail sweeps over the wound around 230 and the
+        # thread dips through it there. Stopping at 180 was too early to see it.
+        for theta in np.linspace(math.radians(140.0), math.radians(255.0), 24):
+            _move(env, 1, _needle_middle(env, float(theta), DRIVE_CENTRE), float(theta), steps=2)
+            through_max = max(through_max, env.thread_through_mm())
+            closest = min(closest, env.thread_closest_mm())
+
     info = env.info()
     info.update({
+        "thread_through_max_mm": round(through_max, 3),
+        "draw_closest_mm": round(closest, 3) if closest != float("inf") else None,
         "picked": bool(picked),
         "took_over": bool(took_over),
         "released": bool(released),
@@ -175,11 +190,12 @@ def run_episode(env: SutureEnv) -> dict:
     return info
 
 
-def evaluate(episodes: int = 10, seed0: int = 700, thread: bool = True, tissue: bool = True) -> dict:
+def evaluate(episodes: int = 10, seed0: int = 700, thread: bool = True, tissue: bool = True,
+             draw: bool = False) -> dict:
     rows = []
     for index in range(episodes):
         env = SutureEnv(seed=seed0 + index, thread=thread, tissue=tissue)
-        rows.append(run_episode(env))
+        rows.append(run_episode(env, draw=draw))
         env.close()
     complete = sum(row["complete"] for row in rows)
     handovers = sum(row["handover"] for row in rows)
@@ -200,6 +216,9 @@ def evaluate(episodes: int = 10, seed0: int = 700, thread: bool = True, tissue: 
         "max_rcm_error_mm": max(row["max_rcm_error_mm"] for row in rows),
         "max_thread_stretch": max(stretches),
         "thread_attached": all(row["thread_attached"] for row in rows) if thread else None,
+        "draw": bool(draw),
+        "worst_thread_through_mm": max((row["thread_through_max_mm"] for row in rows), default=None),
+        "closest_thread_mm": min((row["draw_closest_mm"] for row in rows if row["draw_closest_mm"] is not None), default=None),
     }
 
 
@@ -208,10 +227,13 @@ def main() -> int:
     parser.add_argument("--episodes", type=int, default=10)
     parser.add_argument("--seed0", type=int, default=700)
     parser.add_argument("--no-thread", action="store_true")
+    parser.add_argument("--draw", action="store_true",
+                        help="keep rolling past the puncture and report how near the thread came to the wound")
     parser.add_argument("--no-tissue", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    report = evaluate(args.episodes, args.seed0, thread=not args.no_thread, tissue=not args.no_tissue)
+    report = evaluate(args.episodes, args.seed0, thread=not args.no_thread, tissue=not args.no_tissue,
+                      draw=args.draw)
     if args.json:
         print(json.dumps(report, separators=(",", ":")))
     else:
@@ -221,6 +243,9 @@ def main() -> int:
               f"bite depth mean {report['mean_bite_depth_mm']} mm worst {report['worst_bite_depth_mm']} mm")
         print(f"          max RCM error {report['max_rcm_error_mm']:.2e} mm  max thread stretch {report['max_thread_stretch']:.3f}x  "
               f"thread attached {report['thread_attached']}")
+        if report["draw"]:
+            print(f"          draw: thread through the wound {report['worst_thread_through_mm']} mm  "
+                  f"closest approach {report['closest_thread_mm']} mm (the wound's radius is 3.0 mm)")
     return 0
 
 

@@ -81,7 +81,14 @@ NEEDLE_SWEEP_DEG = 90.0
 NEEDLE_SEGMENTS = 7
 NEEDLE_MASS = 0.0012
 NEEDLE_CENTRE = np.array([-0.030, -0.045, 0.0360])  # resting on the needle pad
-DRIVE_CENTRE = np.array([-0.030, 0.0, 0.0360])  # arc centre for the puncture
+# Arc centre for the puncture. Lowered 1 mm on 29 Dec, when the thread was moved
+# onto the needle's tail where it belongs: eighteen 0.08 g links hang from that
+# tail, more mass than the needle itself, and the needle rides lower because of
+# them. At 0.0360 with the thread actually attached the bite bottomed out at
+# 1.15 mm and no episode completed; at 0.0350 it is 2.15 mm with a 0.35 mm entry
+# error, both better than the 1.85 mm and 0.94 mm measured with a thread that was
+# 65 mm away from the eye and riding along as a passenger.
+DRIVE_CENTRE = np.array([-0.030, 0.0, 0.0350])
 HANDOVER_CENTRE = np.array([-0.030, 0.0, 0.0580])
 NEEDLE_REST_TOP = 0.0298
 GRASP_RADIUS = 0.004
@@ -101,6 +108,13 @@ TEAR_DEPTH = 0.0020
 WOUND_CHANNEL_RADIUS = 0.0030
 WOUND_CHANNEL_DEPTH = 0.0080
 
+# Link mass. Eighteen links at 0.08 g make the chain 1.44 g, heavier than the
+# 1.2 g needle it hangs from. Measured on 29 Dec: dropping the links to 0.02 g
+# (a 4-0 suture is about 4 mg per 4 mm) did not make the task better, it made the
+# kinematic expert stop completing altogether - bite 0.5 mm on every seed - so the
+# mass stays where the task was tuned, and the weight is recorded as a known
+# steering force on the needle rather than treated as negligible.
+THREAD_LINK_MASS = 0.00008
 THREAD_SEGMENTS = 18
 THREAD_SEGMENT = 0.004
 THREAD_RADIUS = 0.0004
@@ -175,7 +189,7 @@ def _thread_xml(origin: tuple[float, float, float]) -> str:
             f'<joint type="ball" damping="0.0008" armature="0.00002"/>'
             f'<geom name="threadgeom{index}" type="capsule" '
             f'size="{THREAD_RADIUS} {THREAD_SEGMENT / 2:.6f}" '
-            f'pos="0 0 {-THREAD_SEGMENT / 2:.6f}" mass="0.00008" '
+            f'pos="0 0 {-THREAD_SEGMENT / 2:.6f}" mass="{THREAD_LINK_MASS}" '
             f'rgba="0.15 0.35 0.85 1" contype="{THREAD_BIT}" '
             f'conaffinity="{NEEDLE_BIT | MEMBRANE_BIT}"/>'
             f"{inner}</body>"
@@ -413,7 +427,13 @@ def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.nda
       <edge equality="true"/>
       <pin id="0 1 2 3 4 5 9 10 14 15 19 20 24"/>
     </flexcomp>'''
-    thread_xml = _thread_xml(tail) if thread else ""
+    # The chain hangs inside the needle body, so its first link takes a pose in the
+    # needle's own frame. It used to be given the tail's world position, which the
+    # needle body then added its own position to again: the thread sat 65 mm from
+    # the eye it was supposed to hang from, floated above the tray, and followed the
+    # needle as a passenger rather than a thread through the wound.
+    thread_xml = _thread_xml(tuple(np.subtract(tail, centre))) if thread else ""
+
     if dynamic_tips:
         start_a = joints_to_tip_at(TROCAR_A, 0.0, 0.55, 0.24)
         start_b = joints_to_tip_at(TROCAR_B, 0.0, 0.55, 0.24)
@@ -464,6 +484,7 @@ def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.nda
          the block task carries its block. See the module docstring for what
          that does and does not buy. -->
     <weld name="tray_hold" body1="tray" body2="needle" active="true" solref="0.002 1"/>
+
     <weld name="graspA" body1="tipA" body2="needle" active="false" solref="0.02 1"/>
     <weld name="graspB" body1="tipB" body2="needle" active="false" solref="0.02 1"/>{tissue_equality}
   </equality>{actuators}
@@ -753,10 +774,19 @@ class SutureEnv:
             worst = max(worst, float(np.linalg.norm(second - first)) / THREAD_SEGMENT)
         return worst
 
-    def thread_attached(self) -> bool:
+    def thread_attached(self, tol_mm: float = 2.0) -> bool:
+        """Is the thread actually on the needle, or only not broken?
+
+        This used to answer "is thread0 not NaN", which a chain lying free on the
+        tray passes. The thread is welded to the needle's tail in the scene now, so
+        the question can be asked of the geometry: thread0's body sits on the tail.
+        """
         if not self.has_thread:
             return False
-        return not bool(np.isnan(self.data.xpos[self.model.body("thread0").id]).any())
+        origin = np.array(self.data.xpos[self.model.body("thread0").id], dtype=float)
+        if np.isnan(origin).any():
+            return False
+        return float(np.linalg.norm(origin - self.needle_tail())) <= tol_mm / 1000.0
 
     def _rcm_error(self, trocar: np.ndarray, tip: np.ndarray) -> float:
         axis = tip - trocar
@@ -987,12 +1017,36 @@ class SutureEnv:
         self.channel_segments = inside
 
     def thread_through_mm(self) -> float:
-        """How far the deepest piece of thread has been pulled below the membrane."""
-        if not self.has_thread:
+        """How far thread has been pulled through the wound, in millimetres.
+
+        Through the wound, not merely below its plane. The old version took the
+        lowest thread segment anywhere and measured it against the membrane's
+        height, so a chain hanging 45 mm to the side of the tissue scored as
+        "thread through" the moment it dropped past that plane. A segment counts
+        here only if it is inside the wound channel's radius of the entry point.
+        """
+        if not self.has_thread or self.entry_xy is None:
             return 0.0
-        lowest = min(float(self.data.geom_xpos[self.model.geom(f"threadgeom{index}").id][2])
-                     for index in range(THREAD_SEGMENTS))
-        return max(0.0, (MEMBRANE_Z - lowest) * 1000.0)
+        deepest = 0.0
+        for index in range(THREAD_SEGMENTS):
+            position = np.array(self.data.geom_xpos[self.model.geom(f"threadgeom{index}").id], dtype=float)
+            if float(np.linalg.norm(position[:2] - self.entry_xy[:2])) > WOUND_CHANNEL_RADIUS:
+                continue
+            deepest = max(deepest, MEMBRANE_Z - float(position[2]))
+        return max(0.0, deepest * 1000.0)
+
+    def thread_closest_mm(self) -> float:
+        """How near the thread comes to the wound's centre in the membrane plane.
+
+        The wound is a hole of WOUND_CHANNEL_RADIUS; a thread that never comes
+        inside that radius was never going to pass through it, whatever its
+        height relative to the membrane.
+        """
+        if not self.has_thread or self.entry_xy is None:
+            return float("nan")
+        return min(float(np.linalg.norm(np.array(self.data.geom_xpos[self.model.geom(f"threadgeom{index}").id], dtype=float)[:2]
+                                        - self.entry_xy[:2])) * 1000.0
+                   for index in range(THREAD_SEGMENTS))
 
     # ----------------------------------------------------------------- info
     def bite_depth_mm(self) -> float:
@@ -1017,6 +1071,7 @@ class SutureEnv:
             "membrane_deformation_mm": round(self.membrane_deformation_mm(), 3),
             "thread_attached": self.thread_attached(),
             "thread_through_mm": round(self.thread_through_mm(), 3),
+            "thread_closest_mm": round(self.thread_closest_mm(), 3),
             # Retired: this task has no channel in the sense that counted. The
             # thread hangs from the needle's tail and follows it through the hole
             # the needle opened; nothing is pulled through a channel. A permanent
