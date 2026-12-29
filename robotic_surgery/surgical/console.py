@@ -105,6 +105,40 @@ class ConsoleState:
             return None
         return RecoveryAction(choice, chosen["description"], tuple(resolvable))
 
+    def interlocks_of(self, session: SurgicalSession) -> dict[str, Any]:
+        """What each phase requires, and what would happen if it were checked now.
+
+        Three states, not two: ok, failed, and missing - a required interlock that
+        was never attested cannot be evaluated, and a panel that shows it green
+        because it could not read it is worse than no panel.
+        """
+        board = session.supervisor.interlocks.snapshot()
+        active = session.supervisor.phase.phase_id if session.supervisor.phase else None
+        phases: list[dict[str, Any]] = []
+        for phase in session.pack.phases:
+            items: list[dict[str, Any]] = []
+            for name in phase.required_interlocks:
+                item = board.get(name)
+                if item is None:
+                    items.append({"name": name, "state": "missing",
+                                  "detail": "never attested, so it cannot be evaluated"})
+                else:
+                    items.append({"name": name, "state": "ok" if item.get("ok") else "failed",
+                                  "detail": str(item.get("detail") or "")})
+            phases.append({
+                "id": phase.phase_id,
+                "title": phase.title,
+                "required": items,
+                "active": phase.phase_id == active,
+                "would_fail": sum(1 for item in items if item["state"] == "failed"),
+                "unknown": sum(1 for item in items if item["state"] == "missing"),
+            })
+        return {
+            "phases": phases,
+            "active": active,
+            "attestable": list(session.engine.care_team.attestable),
+        }
+
     def briefing(self, procedure_id: str) -> dict[str, Any]:
         """What the pack expects and what its instruments can do, before anything runs.
 
@@ -296,6 +330,7 @@ class ConsoleState:
                 },
                 "pending_recovery": self.pending_recovery,
                 "last_refusal": self.last_refusal,
+                "interlocks": self.interlocks_of(session),
                 "tip": [round(value, 5) for value in session.patient.tip()],
                 "joints": [round(value, 4) for value in session.patient.joints],
                 "bodies": [body.to_dict() for body in session.patient.bodies],
@@ -366,7 +401,8 @@ pre{max-height:220px;overflow:auto;margin:0;font-size:12px;color:var(--dim)}
     </div>
   </section>
   <section class="panel">
-    <h2>Supervisor</h2><div id="supervisor"></div>
+    <h2>Interlocks &middot; required, attested, would fail now</h2><div id="interlocks"></div>
+    <h2 style="margin-top:12px">Supervisor</h2><div id="supervisor"></div>
     <h2 style="margin-top:12px">Instruments</h2><div id="instruments"></div>
   </section>
   <section class="panel">
@@ -427,6 +463,20 @@ function render(s){
   const f = s.force_n||0, lim = s.force_limit_n||1;
   el('force').innerHTML = row('measured', f.toFixed(2)+' N') + row('limit', lim.toFixed(1)+' N') +
     row('margin', ((1-f/lim)*100).toFixed(0)+'%') + `<div style="margin-top:6px;height:8px;background:#1d2431;border-radius:4px"><div style="height:8px;border-radius:4px;width:${Math.min(100,f/lim*100)}%;background:${f/lim>0.8?'#ff5c5c':'#3ddc97'}"></div></div>`;
+  const il = s.interlocks||{phases:[]};
+  const ilColour = {ok:'#3ddc97', failed:'#ff5c5c', missing:'#ffc857'};
+  const ilRows = (il.phases||[]).map(p => {
+    const items = (p.required||[]).map(item =>
+      `<div class="dim" style="padding-left:10px;color:${ilColour[item.state]||'#8b97a8'}">` +
+      `${item.state === 'ok' ? 'pass' : (item.state === 'failed' ? 'FAIL' : 'unknown')} &middot; ${item.name}` +
+      (item.detail ? ` &middot; ${item.detail}` : '') + '</div>').join('');
+    const head = `<div style="margin-top:6px;${p.active?'color:#dde5f0':'color:#8b97a8'}">` +
+      `${p.active ? '\u25b6 ' : ''}${p.id}${p.required && p.required.length ? '' : ' \u00b7 no interlocks required'}</div>`;
+    return head + items;
+  }).join('');
+  const attestable = (il.attestable&&il.attestable.length)
+    ? `<div class="dim" style="margin-bottom:6px">the team can attest: ${il.attestable.join(', ')}</div>` : '';
+  el('interlocks').innerHTML = attestable + (ilRows || '<span class="dim">no case running</span>');
   const sup = s.supervisor||{};
   el('supervisor').innerHTML = row('decisions', sup.decisions||0) + row('approved', (sup.statuses||{}).approved||0) +
     row('rejected', (sup.statuses||{}).rejected||0) + row('e-stop', sup.estop_latched?'latched':'clear') +

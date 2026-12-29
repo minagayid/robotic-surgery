@@ -263,6 +263,47 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(comparison["changes"], [])
         self.assertIsNone(comparison["against"])
 
+    def test_the_interlocks_say_required_attested_and_would_fail_now(self) -> None:
+        from robotic_surgery.surgical.session import SurgicalSession
+
+        session = SurgicalSession.start("general_lap_chole", memory_journal=True)
+        with self.server.state.lock:
+            self.server.state.session = session
+        snapshot = self.server.state.snapshot()
+        interlocks = snapshot["interlocks"]
+        self.assertEqual([phase["id"] for phase in interlocks["phases"]],
+                         [phase.phase_id for phase in session.pack.phases])
+        # nothing has been attested yet, so every required interlock is unknown -
+        # never a pass. A panel that shows green because it could not read is worse
+        # than no panel.
+        states = {item["state"] for phase in interlocks["phases"] for item in phase["required"]}
+        self.assertEqual(states, {"missing"})
+        for phase in interlocks["phases"]:
+            self.assertEqual(phase["would_fail"], 0)
+            self.assertEqual(phase["unknown"], len(phase["required"]))
+            for item in phase["required"]:
+                self.assertEqual(set(item), {"name", "state", "detail"})
+                self.assertIn("cannot be evaluated", item["detail"])
+
+    def test_the_interlocks_report_passes_once_the_case_has_attested_them(self) -> None:
+        from robotic_surgery.surgical.complications import SCENARIOS
+        from robotic_surgery.surgical.procedure.engine import RecoveringOperator
+        from robotic_surgery.surgical.session import SurgicalSession
+
+        complication = next(item for item in SCENARIOS if item.name == "vessel_bleed_recovered")
+        session = SurgicalSession.start("general_lap_chole", memory_journal=True, operator=RecoveringOperator())
+        complication.apply(session)
+        session.run()
+        with self.server.state.lock:
+            self.server.state.session = session
+        interlocks = self.server.state.snapshot()["interlocks"]
+        self.assertEqual(interlocks["active"], session.pack.phases[-1].phase_id)
+        states = {item["state"] for phase in interlocks["phases"] for item in phase["required"]}
+        self.assertEqual(states, {"ok"})
+        # the phase the case ended in is marked, and the record has no verdict field
+        self.assertTrue([phase for phase in interlocks["phases"] if phase["active"]])
+        self.assertEqual(set(interlocks), {"phases", "active", "attestable"})
+
     def test_unknown_route(self) -> None:
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen("http://127.0.0.1:8871/nope", timeout=2)
