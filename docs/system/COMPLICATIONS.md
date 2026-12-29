@@ -99,6 +99,12 @@ the loss from the record, and a resumed case still shows 50.00 ml against a
 50.00 ml cap; and it does not decide that the problem went away - the operator's
 action is the only thing that moves the state, and the engine verifies it did.
 
+**What happens when the operator walks away.** On the console the case waits for a
+confirmed action and, if none arrives within 30 seconds, it stops - with the refusal
+saying that no confirmed decision arrived rather than leaving the reason blank. The
+default is the safe one on purpose: a resume nobody confirmed is not a resume, and a
+case left waiting is a case that has stopped.
+
 What a resume is not: it is not a general recovery system. Two actions exist
 because two are representable in this simulation. A bleeding case on a pack with
 no instrument that could close a vessel cannot be resumed, and neither can a case

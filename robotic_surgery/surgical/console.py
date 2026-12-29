@@ -103,12 +103,31 @@ class ConsoleState:
         return RecoveryAction(choice, chosen["description"], tuple(resolvable))
 
     def decide_recovery(self, action: str) -> bool:
-        """Record the operator's confirmed choice and let the case thread continue."""
-        if self.pending_recovery is None:
+        """Record the operator's confirmed choice and let the case thread continue.
+
+        Refused when nothing is waiting, and refused when what is waiting cannot be
+        resumed at all: a confirm must never resume something the engine has said it
+        cannot represent.
+        """
+        pending = self.pending_recovery
+        if pending is None:
+            return False
+        if pending.get("blocked") or not pending.get("options"):
             return False
         self._choice = action
         self._decision.set()
         return True
+
+    def refusal_reason(self) -> str:
+        """Why a confirm was refused, in a sentence the caller can show."""
+        pending = self.pending_recovery
+        if pending is None:
+            return "no stop is waiting for an operator"
+        if pending.get("blocked"):
+            return str(pending["blocked"])
+        if self.last_refusal:
+            return str(self.last_refusal)
+        return "the stop has no action this simulation can perform"
 
     def start(self, procedure_id: str) -> bool:
         with self.lock:
@@ -425,7 +444,12 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/recover":
             action = str(payload.get("action", ""))
             accepted = self.state.decide_recovery(action)
-            self._send(200 if accepted else 409, json.dumps({"accepted": accepted, "action": action}).encode("utf-8"))
+            body: dict[str, Any] = {"accepted": accepted, "action": action}
+            if not accepted:
+                # A refused confirm comes back with the sentence that says why, not
+                # a bare error: the reason is the useful part.
+                body["reason"] = self.state.refusal_reason()
+            self._send(200 if accepted else 409, json.dumps(body).encode("utf-8"))
             return
         if parsed.path == "/api/estop":
             self.state.emergency_stop()

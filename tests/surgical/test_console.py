@@ -93,6 +93,134 @@ class ConsoleTests(unittest.TestCase):
         self.assertFalse(state["record"]["resumed"])
         self.assertTrue(any("sensor_unhealthy" in reason for reason in state["record"]["refused"]))
 
+    def test_the_recover_route_accepts_only_when_a_stop_is_pending(self) -> None:
+        def post(payload: dict) -> int:
+            request = urllib.request.Request(
+                "http://127.0.0.1:8871/api/recover",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"content-type": "application/json"},
+                method="POST",
+            )
+            return urllib.request.urlopen(request, timeout=3).status
+
+        # nothing waiting: the route must not pretend an operator decided anything
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            post({"action": "control_bleeding"})
+        self.assertEqual(refused.exception.code, 409)
+
+        with self.server.state.lock:
+            self.server.state.pending_recovery = {
+                "step_id": "clip_artery", "reasons": ["projected_blood_loss_above_limit"],
+                "options": [{"action": "control_bleeding", "target": "v", "description": "close v"}],
+                "blocked": None,
+            }
+        self.assertEqual(post({"action": "control_bleeding"}), 200)
+        self.assertEqual(self.server.state._choice, "control_bleeding")
+        self.assertTrue(self.server.state._decision.is_set())
+        with self.server.state.lock:
+            self.server.state.pending_recovery = None
+
+    # --------------------------------------------------- the operator's round trip
+    def _post(self, payload: dict) -> tuple[int, dict]:
+        request = urllib.request.Request(
+            "http://127.0.0.1:8871/api/recover",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"content-type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    def _state(self) -> dict:
+        with urllib.request.urlopen("http://127.0.0.1:8871/api/state", timeout=5) as response:
+            return json.loads(response.read())
+
+    def _start_stopped_case(self, scenario: str, timeout_s: float = 10.0):
+        from robotic_surgery.surgical.complications import SCENARIOS
+        from robotic_surgery.surgical.console import ConsoleOperator
+        from robotic_surgery.surgical.session import SurgicalSession
+
+        state = self.server.state
+        state.recovery_timeout_s = timeout_s
+        complication = next(item for item in SCENARIOS if item.name == scenario)
+        session = SurgicalSession.start("general_lap_chole", memory_journal=True,
+                                         operator=ConsoleOperator(state=state))
+        complication.apply(session)
+        with state.lock:
+            state.session = session
+        case = threading.Thread(target=session.run, daemon=True)
+        case.start()
+        for _ in range(100):
+            pending = self._state().get("pending_recovery")
+            if pending:
+                return case, pending
+            time.sleep(0.1)
+        self.fail("the case never asked the operator for anything")
+
+    def test_a_stopped_case_resumes_over_http_when_the_operator_confirms(self) -> None:
+        case, pending = self._start_stopped_case("vessel_bleed_recovered")
+        self.assertEqual([option["action"] for option in pending["options"]], ["control_bleeding"])
+        self.assertEqual(pending["open_vessels"], ["cystic_artery_open"])
+        status, body = self._post({"action": "control_bleeding"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["accepted"])
+        case.join(30)
+        self.assertFalse(case.is_alive())
+        snapshot = self._state()
+        self.assertTrue(snapshot["record"]["resumed"])
+        self.assertEqual(len(snapshot["record"]["interruptions"]), 1)
+        self.assertEqual(snapshot["record"]["recoveries"][0]["action"], "control_bleeding")
+        self.assertTrue(snapshot["bleeding"]["controlled"])
+        self.assertEqual(snapshot["bleeding"]["open_vessels"], [])
+
+    def test_a_case_that_cannot_be_resumed_refuses_the_confirm_with_the_reason(self) -> None:
+        case, pending = self._start_stopped_case("sensor_fault_recovering")
+        self.assertTrue(pending["blocked"])
+        status, body = self._post({"action": "control_bleeding"})
+        self.assertEqual(status, 409)
+        self.assertFalse(body["accepted"])
+        self.assertIn("sensor_unhealthy", body["reason"])
+        case.join(10)
+        snapshot = self._state()
+        self.assertFalse(snapshot["record"]["resumed"])
+        self.assertTrue(any("sensor_unhealthy" in reason for reason in snapshot["record"]["refused"]))
+
+    def test_no_confirmation_means_the_case_stops_and_the_refusal_says_so(self) -> None:
+        case, pending = self._start_stopped_case("vessel_bleed_recovered", timeout_s=0.4)
+        self.assertTrue(pending["options"])
+        case.join(20)
+        self.assertFalse(case.is_alive())
+        snapshot = self._state()
+        self.assertFalse(snapshot["record"]["resumed"])
+        self.assertTrue(any("no confirmed decision" in reason for reason in snapshot["record"]["refused"]))
+        status, body = self._post({"action": "control_bleeding"})
+        self.assertEqual(status, 409)
+        self.assertIn("no stop is waiting for an operator", body["reason"])
+
+    def test_a_confirm_with_no_stop_is_refused_rather_than_resuming_something(self) -> None:
+        status, body = self._post({"action": "control_bleeding"})
+        self.assertEqual(status, 409)
+        self.assertFalse(body["accepted"])
+        self.assertIn("no stop is waiting", body["reason"])
+
+    def test_a_new_case_does_not_inherit_the_last_refusal(self) -> None:
+        state = self.server.state
+        with state.lock:
+            state.pending_recovery = {"step_id": "x", "reasons": ["sensor_unhealthy"],
+                                      "options": [], "blocked": "cannot resume"}
+            state.last_refusal = "cannot resume"
+        self.assertTrue(state.start("dental_implant"))
+        self.assertIsNone(state.pending_recovery)
+        self.assertIsNone(state.last_refusal)
+        for _ in range(100):
+            with state.lock:
+                if state.last_report is not None:
+                    break
+            time.sleep(0.1)
+
     def test_unknown_route(self) -> None:
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen("http://127.0.0.1:8871/nope", timeout=2)
