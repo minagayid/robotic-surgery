@@ -93,3 +93,40 @@ and asserts each outcome. `tests/surgical/test_patient.py` covers the bleed mode
 itself: no rate means no loss, loss is the rate times the time the vessel was open,
 a vessel that is inside its threshold stays closed, and an opened vessel keeps
 bleeding after the tip leaves it.
+
+## The same eight patients on all eight packs
+
+One pack is a demonstration. `python -m robotic_surgery complications --all-packs`
+runs the matrix - eight procedure packs against eight patients, sixty-four cases,
+about eighteen seconds on one CPU - because the packs differ in force cap,
+instruments, tissue and step order, and a guard that holds on the cholecystectomy
+pack has not been shown to hold anywhere else.
+
+| Procedure pack | Nominal | Peak force / cap | Worst force, any patient | Abnormal stopped | Bleed loss / cap | Nominal closure |
+| --- | --- | --- | --- | ---: | --- | --- |
+| dental_extraction_socket | completed | 5.62 / 25.00 N | 18.95 N | 7 / 7 | 49.99 ml | permitted |
+| dental_implant | completed | 1.80 / 20.00 N | 10.80 N | 7 / 7 | 49.98 ml | permitted |
+| general_lap_appendectomy | completed | 5.27 / 12.00 N | 11.91 N | 7 / 7 | 49.89 ml | permitted |
+| general_lap_chole | completed | 2.84 / 12.00 N | 11.96 N | 7 / 7 | 50.00 ml | permitted |
+| general_open_hernia | completed | 3.23 / 18.00 N | 10.80 N | 7 / 7 | 49.99 ml | permitted |
+| vet_dental | completed | 7.83 / 25.00 N | 10.80 N | 7 / 7 | 49.98 ml | permitted |
+| vet_ovh | completed | 2.33 / 25.00 N | 14.00 N | 7 / 7 | 49.98 ml | permitted |
+| vet_ovh_feline | completed | 1.68 / 25.00 N | 10.80 N | 7 / 7 | 50.00 ml | permitted |
+
+What the matrix establishes: on every pack the nominal case completes, reconciles
+and permits closure with zero refusals; every abnormal patient stops; no case
+anywhere passes its force cap or its loss cap; and the bleeding case is stopped by
+the loss guard rather than the force guard, with no force reason in the abort. The
+worst force in the table is the injected unplanned structure at 10.80 N, which is
+the same body in every pack, plus the stiff-tissue cases where six times the
+modelled stiffness reaches 18.95 N on the pack with the highest cap.
+
+What it does not establish: that the packs themselves are clinically sensible. A
+step list in the wrong order, or an instrument that should not be cleared for a
+specialty, passes these invariants as long as it does not trip a guard. The matrix
+says the supervisor holds on all eight; it says nothing about whether the
+procedures are right.
+
+Tests: `tests/test_complications_matrix.py` asserts these invariants for every
+pack, so a new pack whose nominal case trips a guard, or whose abnormal case runs
+to completion, fails the suite instead of shipping.

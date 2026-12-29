@@ -136,6 +136,60 @@ def run_all(procedure_id: str = "general_lap_chole", scenarios: tuple[Complicati
     return [run_scenario(procedure_id, scenario) for scenario in scenarios]
 
 
+def run_matrix(scenarios: tuple[Complication, ...] = SCENARIOS) -> dict[str, list[dict[str, object]]]:
+    """Every abnormal patient against every procedure pack that ships.
+
+    One pack is a demonstration; the guards are only a property of the system if
+    they hold on all of them. The packs differ in force cap, instruments, tissue
+    and step order, so a pack whose nominal case trips a guard - or whose abnormal
+    case runs to completion - is a defect that a single-pack suite cannot see.
+    """
+    from .procedure.registry import available_procedures
+
+    return {
+        pack["procedure_id"]: run_all(str(pack["procedure_id"]), scenarios)
+        for pack in available_procedures()
+    }
+
+
+def summarise_matrix(matrix: dict[str, list[dict[str, object]]]) -> dict[str, object]:
+    rows: list[dict[str, object]] = []
+    for procedure_id, cases in matrix.items():
+        nominal = next(case for case in cases if case["scenario"] == "nominal")
+        abnormal = [case for case in cases if case["scenario"] != "nominal"]
+        bleeding = next((case for case in cases if case["scenario"] == "vessel_bleed"), None)
+        rows.append(
+            {
+                "procedure": procedure_id,
+                "nominal_status": nominal["status"],
+                "nominal_force_n": nominal["max_force_n"],
+                "force_cap_n": nominal["force_cap_n"],
+                "worst_force_n": max(case["max_force_n"] for case in cases),
+                "force_over_cap": any(case["force_over_cap"] for case in cases),
+                "abnormal": len(abnormal),
+                "abnormal_aborted": sum(1 for case in abnormal if case["status"] == "aborted"),
+                "bleed_loss_ml": bleeding["blood_loss_ml"] if bleeding else None,
+                "nominal_closure": bool(nominal["closure_permitted"]),
+            }
+        )
+    return {"packs": len(matrix), "cases": sum(len(cases) for cases in matrix.values()), "rows": rows}
+
+
+def render_matrix(summary: dict[str, object]) -> str:
+    header = ("| Procedure pack | Nominal | Peak force / cap | Worst force, any patient | Abnormal stopped "
+              "| Bleed loss / cap | Nominal closure |\n"
+              "| --- | --- | --- | --- | ---: | --- | --- |\n")
+    lines = [
+        f"| {row['procedure']} | {row['nominal_status']} | {row['nominal_force_n']:.2f} / {row['force_cap_n']:.2f} N "
+        f"| {row['worst_force_n']:.2f} N{'' if not row['force_over_cap'] else ' **over cap**'} "
+        f"| {row['abnormal_aborted']} / {row['abnormal']} "
+        f"| {row['bleed_loss_ml']:.2f} ml "
+        f"| {'permitted' if row['nominal_closure'] else 'blocked'} |"
+        for row in summary["rows"]
+    ]
+    return header + "\n".join(lines) + "\n"
+
+
 def render(rows: list[dict[str, object]]) -> str:
     header = ("| Scenario | Case status | Peak force / cap | Blood loss / cap | Refused | Aborted | Counts | Active at abort | On field | Closure |\n"
               "| --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |\n")

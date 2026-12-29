@@ -29,6 +29,11 @@ def main(argv: list[str] | None = None) -> int:
     complications = subparsers.add_parser(
         "complications", help="run one case against abnormal patients and report what the supervisor does")
     complications.add_argument("--procedure", default="general_lap_chole")
+    complications.add_argument(
+        "--all-packs",
+        action="store_true",
+        help="run every abnormal patient against every procedure pack and summarise",
+    )
     complications.add_argument("--json", action="store_true", help="emit compact JSON")
     complications.add_argument("--out", type=Path, default=None, help="write the full report JSON here")
 
@@ -293,8 +298,19 @@ def main(argv: list[str] | None = None) -> int:
             **planar_two_link_static_load(args.links_m, args.angles_rad, args.force_n).to_dict(),
         }
     elif args.command == "complications":
-        from .surgical.complications import run_all, render
+        from .surgical.complications import render, render_matrix, run_all, run_matrix, summarise_matrix
 
+        if args.all_packs:
+            matrix = run_matrix()
+            summary = summarise_matrix(matrix)
+            if args.out:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                args.out.write_text(json.dumps(matrix, indent=2) + "\n", encoding="utf-8")
+            if args.json:
+                print(json.dumps(summary, separators=(",", ":")))
+            else:
+                print(render_matrix(summary))
+            return 0
         rows = run_all(args.procedure)
         if args.out:
             args.out.parent.mkdir(parents=True, exist_ok=True)
