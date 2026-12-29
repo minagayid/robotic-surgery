@@ -214,6 +214,15 @@ of freedom, not a tuning problem: the tip needs a hinge or a ball joint, or a we
 with its orientation rows relaxed, before this path can carry a needle through
 tissue.
 
+Tried, same day, and not enough on its own: a hinge on each tip about the roll axis
+with its own position servo, driven from `roll_a` and `roll_b`. Measured, seeds
+705 / 700 / 701: 700 punctures but loses the handover (bite 36.7 mm, entry error
+46.7 mm), and 705 and 701 still never puncture. So the missing degree of freedom is
+one of two faults, not the only one - the grasp's relative pose is still wrong as
+well, and both have to be right before the weld path can be trusted. That
+experiment is reverted rather than kept: a change that makes two seeds worse is not
+progress.
+
 ## The force-transmitting grasp: tried, and it did not hold
 
 The first attempt at the next step below was made on 2026-12-25 and failed, and
