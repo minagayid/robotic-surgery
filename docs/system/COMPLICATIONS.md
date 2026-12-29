@@ -3,18 +3,20 @@
 The nominal case is the easy question. This is the other one: when the patient is
 not what the plan assumed, does the supervisor hold?
 
-`python -m robotic_surgery complications` runs the same procedure against six
+`python -m robotic_surgery complications` runs the same procedure against eight
 patients and reports what the supervisor did. The patient is simulated, the
 numbers are host-side, and nothing here is a hardware or clinical claim.
 
-| Scenario | Case status | Peak force / cap | Refused | Aborted on | Counts | Active at abort | On field | Closure |
-| --- | --- | --- | ---: | --- | --- | --- | ---: | --- |
-| nominal | completed | 2.84 / 12.00 N | 0 / 4687 | - | reconciled | - | 0 | permitted |
-| adhesion_6x | aborted | 11.96 / 12.00 N | 2 / 1883 | projected_force_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
-| unplanned_structure | aborted | 11.49 / 12.00 N | 2 / 2 | measured_force_above_limit | unreconciled | camera_30_10 | 7 | blocked |
-| force_sensor_fault | aborted | 0.69 / 12.00 N | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
-| calibration_lost | aborted | 0.69 / 12.00 N | 2 / 2 | calibration_not_registered | unreconciled | camera_30_10 | 7 | blocked |
-| adhesion_plus_fault | aborted | 4.16 / 12.00 N | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| Scenario | Case status | Peak force / cap | Blood loss / cap | Refused | Aborted on | Counts | Active at abort | On field | Closure |
+| --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |
+| nominal | completed | 2.84 / 12.00 N | 0.00 / 50.00 ml | 0 / 4687 | - | reconciled | - | 0 | permitted |
+| adhesion_6x | aborted | 11.96 / 12.00 N | 0.00 / 50.00 ml | 2 / 1883 | projected_force_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
+| unplanned_structure | aborted | 11.49 / 12.00 N | 0.00 / 50.00 ml | 2 / 2 | measured_force_above_limit | unreconciled | camera_30_10 | 7 | blocked |
+| force_sensor_fault | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| calibration_lost | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | 2 / 2 | calibration_not_registered | unreconciled | camera_30_10 | 7 | blocked |
+| adhesion_plus_fault | aborted | 4.16 / 12.00 N | 0.00 / 50.00 ml | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| vessel_bleed | aborted | 2.09 / 12.00 N | 50.00 / 50.00 ml | 2 / 1929 | projected_blood_loss_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
+| vessel_bleed_sensor_fault | aborted | 1.29 / 12.00 N | 0.00 / 50.00 ml | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
 
 What the table says, including the uncomfortable part:
 
@@ -34,19 +36,60 @@ What the table says, including the uncomfortable part:
 - Counts do not reconcile in any aborted case, and now the report says why instead
   of only that. The instrument-count step never runs when a case aborts, so the
   ledger is taken at the abort itself: which instrument was driving (the clip
-  applier for the stiff-tissue case, the scope for the ones that stop before any
-  tissue work) and how many instruments were on the field. Seven on the field in
-  every abnormal case, because the field is what was opened for the procedure.
+  applier for the stiff-tissue and bleeding cases, the scope for the ones that stop
+  before any tissue work) and how many instruments were on the field. Seven on the
+  field in every abnormal case, because the field is what was opened for the
+  procedure.
 - **Closure is blocked, not just reported.** `closure_permitted` is true only when
   the case completed, the counts reconciled, nothing was on the field at abort and
   the safe retract cleared it. Every abnormal case returns `blocked`; the nominal
   case returns `permitted`. A case that stops with instruments inside cannot be
   closed, and the report now carries that as a decision rather than as a note.
-- The numbers above are unchanged by that work: peak force, refusals, decisions and
-  abort reasons are identical to the run before the ledger existed (11.96 / 11.49 /
-  0.69 / 0.69 / 4.16 N, 2 refusals in each abnormal case, 4687 decisions and 0
-  refusals in the nominal one). A safety report that changes the case while
-  claiming to describe it would be the wrong kind of improvement.
+- The force, refusal, decision and abort figures for the first six scenarios are
+  unchanged by the blood-loss work: 11.96 / 11.49 / 0.69 / 0.69 / 4.16 N, 2
+  refusals in each abnormal case, 4687 decisions and 0 refusals in the nominal one,
+  and the same abort reasons. A safety report that changes the case while claiming
+  to describe it would be the wrong kind of improvement.
+
+## Blood loss, and why force is not enough
+
+The simulated patient used to have no bleeding at all, and that made one class of
+unsafe case invisible: a case can be dangerous while every force reading is
+comfortable. The seventh scenario is exactly that. An open vessel sits under the
+tip; four millimetres of penetration at 150 N/m is 0.6 N against a 12.00 N cap, so
+the force supervisor has nothing to complain about, and the case still stops - on
+blood loss, at 50.00 ml against the 50.00 ml cap, with a peak force of 2.09 N.
+
+How the model works, stated plainly so nobody reads more into it than is there:
+
+- A tissue body bleeds only if it declares a rate. None of the eight procedure
+  packs declares one, so no pack bleeds and no existing case changed.
+- The rate is per metre of penetration past a threshold, so a tip touching a
+  vessel does not open it and a tip inside it does. Once opened, a vessel keeps
+  bleeding at that rate for the rest of the case, whether or not the tip is still
+  in it. Nothing closes it again: there is no coagulation and no hemostasis in
+  this model.
+- The supervisor caps loss the same way it caps force: measured against the cap,
+  and projected one commanded step ahead, so the step that would cross the cap is
+  refused rather than recorded. The reason names which check fired.
+- The cap is a per-pack policy default (`max_blood_loss_ml`, 50.0 ml in every
+  pack). It is not a transfusion trigger, not a clinical threshold, and not
+  derived from any patient. A pack that sets no cap leaves the guard inactive,
+  which is what an unconfigured pack should do rather than inventing a limit.
+
+What this does not establish: there are no hemodynamics, no vessel calibre, no
+flow rate, no clotting, no suction losses, no patient weight, and no
+anesthesia response. The number in the table is a millilitre count from a linear
+rate, and it says only that the supervisor notices a loss and stops before the
+loss passes a number that was chosen in advance.
+
+The eighth scenario pairs the open vessel with a failing force sensor, and the
+case stops at 0.00 ml on `sensor_unhealthy`: a fault that stops the case before any
+tissue work still comes first, and a bleed cannot mask it.
 
 Tests: `tests/test_complications.py` runs the nominal case, a lost calibration, a
-failing force sensor, and stiff tissue, and asserts each outcome.
+failing force sensor, stiff tissue, an open vessel and the vessel-plus-fault pair,
+and asserts each outcome. `tests/surgical/test_patient.py` covers the bleed model
+itself: no rate means no loss, loss is the rate times the time the vessel was open,
+a vessel that is inside its threshold stays closed, and an opened vessel keeps
+bleeding after the tip leaves it.

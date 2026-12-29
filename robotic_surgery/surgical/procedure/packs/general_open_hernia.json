@@ -11,7 +11,8 @@
     "max_tip_force_n": 18.0,
     "max_energy_w": 40.0,
     "max_rpm": 0.0,
-    "max_speed_mps": 0.02
+    "max_speed_mps": 0.02,
+    "max_blood_loss_ml": 50.0
   },
   "instruments": [
     "grasper_maryland_5",

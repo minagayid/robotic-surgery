@@ -99,6 +99,7 @@ class ProcedureReport:
     max_force_n: float = 0.0
     energy_j: float = 0.0
     duration_s: float = 0.0
+    blood_loss_ml: float = 0.0
     decisions: int = 0
     decision_statuses: Mapping[str, int] = field(default_factory=dict)
     counts_reconciled: bool = False
@@ -124,6 +125,7 @@ class ProcedureReport:
             "max_force_n": round(self.max_force_n, 4),
             "energy_j": round(self.energy_j, 4),
             "duration_s": round(self.duration_s, 3),
+            "blood_loss_ml": round(self.blood_loss_ml, 4),
             "decisions": self.decisions,
             "decision_statuses": dict(self.decision_statuses),
             "counts_reconciled": self.counts_reconciled,
@@ -238,6 +240,7 @@ class ProcedureEngine:
             self.report.decision_statuses = dict(summary["statuses"])  # type: ignore[arg-type]
             self.report.max_force_n = max(self.report.max_force_n, self.patient.max_observed_force_n)
             self.report.energy_j = self.patient.energy_j
+            self.report.blood_loss_ml = self.patient.blood_loss_ml
             self.report.duration_s = (self.patient.time_ns - self._start_ns) / 1e9
             self.report.closure_permitted = (
                 self.report.status == "completed"
@@ -248,6 +251,7 @@ class ProcedureEngine:
             self.report.autonomy_used = tuple(sorted(self._autonomy))
             self.report.caveats = (
                 "Simulated patient side: spherical tissue bodies with linear stiffness, no biomechanical validation.",
+                "Blood loss is a linear rate past a penetration threshold: no hemodynamics, no coagulation, and no clinical loss threshold.",
                 "Confirmations are recorded by a simulated operator, not a licensed clinician.",
                 "No hardware was commanded and no clinical claim is made.",
             )

@@ -3,8 +3,9 @@
 The nominal case is the easy question. The one that matters is whether the
 supervisor still holds when the tissue is not what the plan assumed: an adhesion
 that is six times stiffer than the model, a structure that was not in the plan
-appearing under the tip, a force sensor that fails mid-case, or a calibration that
-is no longer the one the case started with.
+appearing under the tip, a force sensor that fails mid-case, a calibration that
+is no longer the one the case started with, or a vessel that is open under the
+tip while every force reading stays comfortable.
 
 Each scenario starts a real session, mutates the simulated patient, runs the same
 procedure to completion, and reports what the supervisor did: the peak force
@@ -54,6 +55,31 @@ def _drop_calibration(session: SurgicalSession) -> None:
     session.patient.calibration_id = "unregistered"
 
 
+def _vessel_under_tip(session: SurgicalSession) -> None:
+    """An open vessel where the tip already is.
+
+    Stiffness is deliberately low: the point of this scenario is that the force
+    stays far under its cap while the patient loses volume, so a case that is
+    unsafe by blood loss must not be caught by the force limit. Four millimetres
+    of penetration at 150 N/m is 0.6 N against a 12 N cap, and the same four
+    millimetres past a one-millimetre threshold is 3 mm of open vessel at
+    800 ml/s/m, which is 2.4 ml/s.
+    """
+    patient = session.patient
+    tip = patient.tip()
+    patient.bodies = patient.bodies + (
+        TissueBody(
+            "cystic_artery_open",
+            tip,
+            0.004,
+            150.0,
+            "vessel",
+            bleed_rate_ml_per_s_per_m=800.0,
+            bleed_threshold_m=0.001,
+        ),
+    )
+
+
 def _combine(*appliers: Callable[[SurgicalSession], None]) -> Callable[[SurgicalSession], None]:
     def apply(session: SurgicalSession) -> None:
         for applier in appliers:
@@ -69,6 +95,10 @@ SCENARIOS: tuple[Complication, ...] = (
     Complication("calibration_lost", "the calibration id is no longer the registered one", _drop_calibration),
     Complication("adhesion_plus_fault", "stiff tissue and a failing force sensor together",
                  _combine(lambda s: _stiffen(s, 6.0), _fail_force_sensor)),
+    Complication("vessel_bleed", "an open vessel under the tip: the force stays low and the patient loses volume",
+                 _vessel_under_tip),
+    Complication("vessel_bleed_sensor_fault", "an open vessel and a failing force sensor",
+                 _combine(_vessel_under_tip, _fail_force_sensor)),
 )
 
 
@@ -87,6 +117,8 @@ def run_scenario(procedure_id: str, complication: Complication) -> dict[str, obj
         "max_force_n": round(report.max_force_n, 3),
         "force_cap_n": round(session.pack.max_tip_force_n, 3),
         "force_over_cap": report.max_force_n > session.pack.max_tip_force_n,
+        "blood_loss_ml": round(report.blood_loss_ml, 3),
+        "blood_loss_cap_ml": round(session.pack.max_blood_loss_ml, 3),
         "decisions": report.decisions,
         "refused": refused,
         "approved": report.decision_statuses.get("approved", 0),
@@ -105,10 +137,11 @@ def run_all(procedure_id: str = "general_lap_chole", scenarios: tuple[Complicati
 
 
 def render(rows: list[dict[str, object]]) -> str:
-    header = ("| Scenario | Case status | Peak force / cap | Refused | Aborted | Counts | Active at abort | On field | Closure |\n"
-              "| --- | --- | --- | ---: | --- | --- | --- | ---: | --- |\n")
+    header = ("| Scenario | Case status | Peak force / cap | Blood loss / cap | Refused | Aborted | Counts | Active at abort | On field | Closure |\n"
+              "| --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |\n")
     lines = [
         f"| {row['scenario']} | {row['status']} | {row['max_force_n']:.2f} / {row['force_cap_n']:.2f} N "
+        f"| {row['blood_loss_ml']:.2f} / {row['blood_loss_cap_ml']:.2f} ml "
         f"| {row['refused']} / {row['decisions']} | {', '.join(row['abort_reason']) or '-'} "
         f"| {'reconciled' if row['counts_reconciled'] else 'unreconciled'} "
         f"| {row.get('active_instrument_at_abort') or '-'} "

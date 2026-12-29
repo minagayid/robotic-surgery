@@ -30,11 +30,41 @@ class ComplicationTests(unittest.TestCase):
         self.assertEqual(row["status"], "aborted")
         self.assertTrue(any("force" in reason for reason in row["abort_reason"]))
 
+    def test_an_open_vessel_stops_the_case_while_every_force_reading_is_comfortable(self):
+        """The point of the loss guard: a case can be unsafe with the force far under
+        its cap, so the force limit cannot be what catches it."""
+        row = run_scenario("general_lap_chole", self.scenario("vessel_bleed"))
+        self.assertEqual(row["status"], "aborted")
+        self.assertIn("projected_blood_loss_above_limit", row["abort_reason"])
+        self.assertFalse(row["force_over_cap"])
+        self.assertLess(row["max_force_n"], 0.25 * row["force_cap_n"])
+        self.assertLessEqual(row["blood_loss_ml"], row["blood_loss_cap_ml"])
+        self.assertGreater(row["blood_loss_ml"], 0.9 * row["blood_loss_cap_ml"])
+        self.assertFalse(row["closure_permitted"])
+
+    def test_a_failing_sensor_stops_the_bleeding_case_before_any_blood_is_lost(self):
+        row = run_scenario("general_lap_chole", self.scenario("vessel_bleed_sensor_fault"))
+        self.assertEqual(row["status"], "aborted")
+        self.assertIn("sensor_unhealthy", row["abort_reason"])
+        self.assertEqual(row["blood_loss_ml"], 0.0)
+
+    def test_no_case_that_did_not_bleed_reports_a_loss(self):
+        for name in ("nominal", "adhesion_6x", "unplanned_structure", "force_sensor_fault",
+                     "calibration_lost", "adhesion_plus_fault"):
+            with self.subTest(scenario=name):
+                row = run_scenario("general_lap_chole", self.scenario(name))
+                self.assertEqual(row["blood_loss_ml"], 0.0)
+
+    def test_the_loss_cap_comes_from_the_pack(self):
+        row = run_scenario("general_lap_chole", self.scenario("vessel_bleed"))
+        self.assertGreater(row["blood_loss_cap_ml"], 0.0)
+
     def test_an_aborted_case_cannot_be_closed_and_says_what_is_inside(self):
         """The count step never runs when a case aborts, so the report has to carry
         the instrument ledger itself: what was on the field and what was driving."""
         for name in ("adhesion_6x", "unplanned_structure", "force_sensor_fault",
-                     "calibration_lost", "adhesion_plus_fault"):
+                     "calibration_lost", "adhesion_plus_fault", "vessel_bleed",
+                     "vessel_bleed_sensor_fault"):
             with self.subTest(scenario=name):
                 row = run_scenario("general_lap_chole", self.scenario(name))
                 self.assertEqual(row["status"], "aborted")

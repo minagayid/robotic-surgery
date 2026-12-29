@@ -52,6 +52,59 @@ class PatientTests(unittest.TestCase):
         self.assertEqual(name, "organ")
         self.assertAlmostEqual(distance, -0.01, places=6)
 
+    # ------------------------------------------------------------- blood loss
+    def bleeding_patient(self, rate: float = 800.0, threshold: float = 0.001) -> SimulatedPatientSide:
+        return SimulatedPatientSide(
+            model=self.model,
+            bodies=(
+                TissueBody(
+                    "vessel",
+                    self.tip,
+                    0.004,
+                    150.0,
+                    "vessel",
+                    bleed_rate_ml_per_s_per_m=rate,
+                    bleed_threshold_m=threshold,
+                ),
+            ),
+            joints=self.model.home,
+            instrument_id="grasper_maryland_5",
+        )
+
+    def test_a_body_without_a_rate_does_not_bleed(self) -> None:
+        decision = CommandDecision("approved", (), 1, 0, self.patient.joints, self.tip)
+        self.patient.execute(decision, duration_s=1.0)
+        self.assertEqual(self.patient.blood_loss_ml, 0.0)
+        self.assertEqual(self.patient.state().bleed_rate_ml_per_s, 0.0)
+
+    def test_blood_loss_is_the_rate_times_the_time_it_was_open(self) -> None:
+        """4 mm of penetration past a 1 mm threshold at 800 ml/s/m is 2.4 ml/s."""
+        patient = self.bleeding_patient()
+        decision = CommandDecision("approved", (), 1, 0, patient.joints, self.tip)
+        patient.execute(decision, duration_s=0.5)
+        self.assertAlmostEqual(patient.blood_loss_ml, 1.2, places=6)
+        patient.execute(decision, duration_s=0.5)
+        self.assertAlmostEqual(patient.blood_loss_ml, 2.4, places=6)
+        self.assertAlmostEqual(patient.state().bleed_rate_ml_per_s, 2.4, places=6)
+
+    def test_a_vessel_keeps_bleeding_after_the_tip_leaves_it(self) -> None:
+        """Nothing in this model closes a vessel again: it is open for the case."""
+        patient = self.bleeding_patient()
+        first = CommandDecision("approved", (), 1, 0, patient.joints, self.tip)
+        patient.execute(first, duration_s=0.1)
+        away = self.model.home[:3] + (0.0, 0.0, 0.0, 0.0)
+        second = CommandDecision("approved", (), 2, 0, away, None)
+        patient.execute(second, duration_s=1.0)
+        self.assertIn("vessel", patient.open_vessels)
+        self.assertGreater(patient.blood_loss_ml, 2.0)
+
+    def test_a_vessel_inside_its_threshold_stays_closed(self) -> None:
+        patient = self.bleeding_patient(threshold=0.01)
+        decision = CommandDecision("approved", (), 1, 0, patient.joints, self.tip)
+        patient.execute(decision, duration_s=1.0)
+        self.assertEqual(patient.blood_loss_ml, 0.0)
+        self.assertEqual(patient.open_vessels, {})
+
 
 if __name__ == "__main__":
     unittest.main()

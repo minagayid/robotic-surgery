@@ -48,6 +48,7 @@ class SurgicalSession:
             max_energy_w=pack.max_energy_w,
             max_rpm=pack.max_rpm,
             max_speed_mps=pack.max_speed_mps,
+            max_blood_loss_ml=pack.max_blood_loss_ml,
         )
         supervisor = SurgicalSupervisor(
             model=model,

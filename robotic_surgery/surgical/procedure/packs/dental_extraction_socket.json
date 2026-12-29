@@ -11,7 +11,8 @@
     "max_tip_force_n": 25.0,
     "max_energy_w": 0.0,
     "max_rpm": 0.0,
-    "max_speed_mps": 0.012
+    "max_speed_mps": 0.012,
+    "max_blood_loss_ml": 50.0
   },
   "instruments": [
     "elevator_dental",

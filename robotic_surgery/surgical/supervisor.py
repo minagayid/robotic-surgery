@@ -78,10 +78,16 @@ class ProcedureLimits:
     heartbeat_timeout_ns: int = 100_000_000
     max_command_age_ms: int = 200
     allowed_autonomy: tuple[str, ...] = ("S1", "S2", "S3")
+    # Loss cap in millilitres. Zero means the pack sets no cap and the guard stays
+    # inactive; a positive value is a policy default chosen in the pack, not a
+    # clinical transfusion trigger, and the documents say so where it is used.
+    max_blood_loss_ml: float = 0.0
 
     def __post_init__(self) -> None:
         if self.max_tip_force_n <= 0:
             raise ValueError("force limit must be positive")
+        if self.max_blood_loss_ml < 0:
+            raise ValueError("blood loss limit must not be negative")
         if self.max_speed_mps <= 0:
             raise ValueError("speed limit must be positive")
         if self.heartbeat_timeout_ns < 1:
@@ -105,10 +111,16 @@ class SystemState:
     instrument_id: str
     heartbeat_seq: int
     emergency_stop: bool = False
+    # Volume the simulated patient has lost so far, and the rate it is losing it
+    # at, so the supervisor can cap the loss before the cap is passed.
+    blood_loss_ml: float = 0.0
+    bleed_rate_ml_per_s: float = 0.0
 
     def __post_init__(self) -> None:
         if self.timestamp_ns < 0 or self.heartbeat_seq < 0:
             raise ValueError("state timestamps must be non-negative")
+        if self.blood_loss_ml < 0 or self.bleed_rate_ml_per_s < 0:
+            raise ValueError("blood loss and bleed rate must not be negative")
         if not self.calibration_id:
             raise ValueError("calibration id must not be empty")
         if len(self.joints) != 7:
@@ -381,6 +393,18 @@ class SurgicalSupervisor:
         self._last_load = (tip_now, state.force_n)
         if state.force_n > self.limits.max_tip_force_n:
             reasons.append("measured_force_above_procedure_limit")
+
+        # Blood-loss guard. Force says nothing about an open vessel: the measured
+        # force can sit far under its cap while the patient loses volume, so the
+        # loss is supervised on its own terms. Like the force guard this is
+        # predictive - the loss at the end of the commanded step is projected from
+        # the rate now - and a pack that sets no cap leaves it inactive.
+        if self.limits.max_blood_loss_ml > 0.0:
+            if state.blood_loss_ml > self.limits.max_blood_loss_ml:
+                reasons.append("blood_loss_above_limit")
+            projected_loss = state.blood_loss_ml + state.bleed_rate_ml_per_s * command.duration_s
+            if projected_loss > self.limits.max_blood_loss_ml:
+                reasons.append("projected_blood_loss_above_limit")
 
         for index, joint in enumerate(self.model.full_chain().joints):
             speed = abs(command.target_joints[index] - state.joints[index]) / command.duration_s

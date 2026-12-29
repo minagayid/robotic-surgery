@@ -1,10 +1,12 @@
-"""A deterministic simulated patient side: tissue, contact force, and drives.
+"""A deterministic simulated patient side: tissue, contact force, blood loss, and drives.
 
 The model is deliberately simple and honest about it: tissue bodies are
-spheres with a linear stiffness, contact force is a penalty spring, and the
-drives follow the commanded joints without dynamics. It exists to exercise the
-whole command path, force supervision, and procedure engine. It is not a
-validated biomechanical model.
+spheres with a linear stiffness, contact force is a penalty spring, blood loss
+is a linear rate per metre of penetration past a threshold, and the drives
+follow the commanded joints without dynamics. It exists to exercise the whole
+command path, force and blood-loss supervision, and procedure engine. It is not
+a validated biomechanical model: there is no hemodynamics, no coagulation, and
+no clinical loss threshold anywhere in it.
 """
 
 from __future__ import annotations
@@ -27,16 +29,33 @@ class TissueBody:
     radius_m: float
     stiffness_n_per_m: float
     kind: str = "tissue"
+    # A body bleeds only when it declares a rate. The rate is per metre of
+    # penetration past ``bleed_threshold_m``, so a tip resting inside the body
+    # bleeds and a tip touching its surface does not. Zero means the body is not
+    # a bleeding structure, which is the state of every body in every pack.
+    bleed_rate_ml_per_s_per_m: float = 0.0
+    bleed_threshold_m: float = 0.0
 
     def __post_init__(self) -> None:
         if self.radius_m <= 0 or self.stiffness_n_per_m < 0:
             raise ValueError("tissue body geometry and stiffness must be non-negative")
+        if self.bleed_rate_ml_per_s_per_m < 0 or self.bleed_threshold_m < 0:
+            raise ValueError("bleed rate and threshold must be non-negative")
 
     def penetration(self, point: Vec3) -> float:
         return max(0.0, self.radius_m - distance(point, self.center))
 
     def force_at(self, point: Vec3) -> float:
         return self.stiffness_n_per_m * self.penetration(point)
+
+    def bleed_rate_ml_per_s(self, point: Vec3) -> float:
+        """Millilitres per second lost at this tip position, zero if it is closed."""
+        if self.bleed_rate_ml_per_s_per_m <= 0.0:
+            return 0.0
+        beyond = self.penetration(point) - self.bleed_threshold_m
+        if beyond <= 0.0:
+            return 0.0
+        return self.bleed_rate_ml_per_s_per_m * beyond
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -45,6 +64,8 @@ class TissueBody:
             "radius_m": self.radius_m,
             "stiffness_n_per_m": self.stiffness_n_per_m,
             "kind": self.kind,
+            "bleed_rate_ml_per_s_per_m": self.bleed_rate_ml_per_s_per_m,
+            "bleed_threshold_m": self.bleed_threshold_m,
         }
 
 
@@ -87,6 +108,11 @@ class SimulatedPatientSide:
     sensor_health: tuple[bool, ...] = field(default_factory=lambda: (True,) * 7)
     energy_j: float = 0.0
     max_observed_force_n: float = 0.0
+    blood_loss_ml: float = 0.0
+    # Vessels this case has opened, by name, with the rate each one bleeds at. A
+    # vessel that has been punctured keeps bleeding after the tip leaves it: there
+    # is no coagulation in this model and nothing closes a vessel again.
+    open_vessels: dict[str, float] = field(default_factory=dict)
     history: list[ExecutionRecord] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -101,6 +127,18 @@ class SimulatedPatientSide:
         tip = self.tip()
         return sum(body.force_at(tip) for body in self.bodies)
 
+    def bleed_rate_ml_per_s(self) -> float:
+        """Loss rate from vessels this case has already opened."""
+        return sum(self.open_vessels.values())
+
+    def _update_open_vessels(self) -> None:
+        """Open any vessel the tip has just pushed past its threshold."""
+        tip = self.tip()
+        for body in self.bodies:
+            rate = body.bleed_rate_ml_per_s(tip)
+            if rate > self.open_vessels.get(body.name, 0.0):
+                self.open_vessels[body.name] = rate
+
     def state(self) -> SystemState:
         force = self.contact_force()
         self.max_observed_force_n = max(self.max_observed_force_n, force)
@@ -113,6 +151,8 @@ class SimulatedPatientSide:
             instrument_id=self.instrument_id,
             heartbeat_seq=self.heartbeat_seq,
             emergency_stop=self.emergency_stop,
+            blood_loss_ml=self.blood_loss_ml,
+            bleed_rate_ml_per_s=self.bleed_rate_ml_per_s(),
         )
 
     # --------------------------------------------------------------- command
@@ -124,6 +164,10 @@ class SimulatedPatientSide:
         self.joints = tuple(decision.effective_joints)
         self.time_ns += max(1, int(duration_s * 1_000_000_000))
         self.heartbeat_seq += 1
+        # Volume lost while the tip sits in this position for this long. The rate is
+        # read after the move, at the tip the drives actually reached.
+        self._update_open_vessels()
+        self.blood_loss_ml += self.bleed_rate_ml_per_s() * duration_s
         delivered = energy_w * duration_s
         self.energy_j += delivered
         record = ExecutionRecord(
@@ -167,6 +211,8 @@ class SimulatedPatientSide:
             "force_n": self.contact_force(),
             "max_observed_force_n": self.max_observed_force_n,
             "energy_j": self.energy_j,
+            "blood_loss_ml": self.blood_loss_ml,
+            "open_vessels": dict(self.open_vessels),
             "calibration_id": self.calibration_id,
             "instrument_id": self.instrument_id,
             "bodies": [body.to_dict() for body in self.bodies],

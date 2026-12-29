@@ -108,6 +108,7 @@ class ProcedurePack:
     tissue: tuple[Mapping[str, Any], ...]
     phases: tuple[PhaseSpec, ...]
     schema_version: int = 1
+    max_blood_loss_ml: float = 0.0
 
     def __post_init__(self) -> None:
         if self.schema_version != 1:
@@ -174,6 +175,7 @@ class ProcedurePack:
                 "max_energy_w": self.max_energy_w,
                 "max_rpm": self.max_rpm,
                 "max_speed_mps": self.max_speed_mps,
+                "max_blood_loss_ml": self.max_blood_loss_ml,
             },
             "instruments": list(self.instruments),
             "fixtures": [dict(fixture) for fixture in self.fixtures],
@@ -232,6 +234,7 @@ def load_pack(data: Mapping[str, Any]) -> ProcedurePack:
         tissue=tuple(data.get("tissue", ())),
         phases=phases,
         schema_version=int(data.get("schema_version", 1)),
+        max_blood_loss_ml=float(limits.get("max_blood_loss_ml", 0.0)),
     )
 
 
