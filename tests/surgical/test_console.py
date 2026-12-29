@@ -221,6 +221,24 @@ class ConsoleTests(unittest.TestCase):
                     break
             time.sleep(0.1)
 
+    def test_the_briefing_says_what_the_pack_expects(self) -> None:
+        with urllib.request.urlopen(
+                "http://127.0.0.1:8871/api/pack?procedure_id=general_lap_chole", timeout=3) as response:
+            briefing = json.loads(response.read())
+        self.assertEqual(briefing["procedure_id"], "general_lap_chole")
+        self.assertEqual(briefing["steps"], 43)
+        self.assertAlmostEqual(briefing["limits"]["max_tip_force_n"], 12.0)
+        self.assertAlmostEqual(briefing["limits"]["max_blood_loss_ml"], 50.0)
+        self.assertEqual(briefing["hemostasis_instrument"], "hook_mono_5")
+        hemostasis = [i for i in briefing["instruments"] if i["hemostasis"]]
+        self.assertEqual([i["instrument_id"] for i in hemostasis], ["hook_mono_5"])
+        self.assertTrue(all(i["max_tip_force_n"] > 0 for i in briefing["instruments"]))
+
+    def test_the_briefing_refuses_an_unknown_procedure(self) -> None:
+        with self.assertRaises(urllib.error.HTTPError) as missing:
+            urllib.request.urlopen("http://127.0.0.1:8871/api/pack?procedure_id=nope", timeout=3)
+        self.assertEqual(missing.exception.code, 404)
+
     def test_unknown_route(self) -> None:
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen("http://127.0.0.1:8871/nope", timeout=2)

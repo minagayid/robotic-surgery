@@ -17,7 +17,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from .instruments import get_spec
 from .procedure.engine import RESOLVABLE_BY, RecoveryAction, RecoveringOperator
+from .procedure.registry import load_procedure
 from .procedure.registry import available_procedures
 from .session import SurgicalSession
 
@@ -101,6 +103,52 @@ class ConsoleState:
             self.last_refusal = f"unknown action {choice}"
             return None
         return RecoveryAction(choice, chosen["description"], tuple(resolvable))
+
+    def briefing(self, procedure_id: str) -> dict[str, Any]:
+        """What the pack expects and what its instruments can do, before anything runs.
+
+        This is the half an operator needs before pressing Run: the envelope the case
+        will be held to, the instruments and their limits, and the caps that will stop
+        it. It reads the pack and the instrument catalogue, so it cannot drift from
+        what the case will actually enforce.
+        """
+        pack = load_procedure(procedure_id)
+        instruments = []
+        for instrument_id in pack.instruments:
+            spec = get_spec(instrument_id)
+            instruments.append({
+                "instrument_id": instrument_id,
+                "name": spec.name,
+                "kind": spec.kind,
+                "max_tip_force_n": spec.max_tip_force_n,
+                "max_energy_w": spec.max_energy_w,
+                "max_rpm": spec.max_rpm,
+                "max_uses": spec.max_uses,
+                "single_use": spec.single_use,
+                "hemostasis": instrument_id == pack.hemostasis_instrument,
+            })
+        return {
+            "procedure_id": pack.procedure_id,
+            "name": pack.name,
+            "specialty": pack.specialty,
+            "species": pack.species,
+            "autonomy_ceiling": pack.autonomy_ceiling,
+            "limits": {
+                "max_tip_force_n": pack.max_tip_force_n,
+                "max_energy_w": pack.max_energy_w,
+                "max_rpm": pack.max_rpm,
+                "max_speed_mps": pack.max_speed_mps,
+                "max_blood_loss_ml": pack.max_blood_loss_ml,
+            },
+            "hemostasis_instrument": pack.hemostasis_instrument,
+            "phases": [{"id": phase.phase_id, "title": phase.title, "steps": len(phase.steps)}
+                       for phase in pack.phases],
+            "steps": sum(len(phase.steps) for phase in pack.phases),
+            "tissue": [{"name": body["name"], "kind": body.get("kind", "tissue"),
+                        "radius_mm": round(float(body.get("radius_m", 0.0)) * 1000, 1)}
+                       for body in pack.tissue],
+            "instruments": instruments,
+        }
 
     def decide_recovery(self, action: str) -> bool:
         """Record the operator's confirmed choice and let the case thread continue.
@@ -251,6 +299,10 @@ pre{max-height:220px;overflow:auto;margin:0;font-size:12px;color:var(--dim)}
   <section class="panel" id="recovery_panel" style="grid-column:1/3;display:none;border-color:#5c2a2a">
     <h2>Case stopped &middot; operator action required</h2><div id="recovery"></div>
   </section>
+  <section class="panel" id="briefing_panel" style="grid-column:1/3">
+    <h2>Case briefing &middot; what this pack expects</h2><div id="briefing"></div>
+    <h2 style="margin-top:12px">Last run</h2><div id="last_run"></div>
+  </section>
   <section class="panel">
     <h2>Plan view (depth vs lateral offset)</h2>
     <canvas id="scene" width="760" height="300"></canvas>
@@ -325,6 +377,14 @@ function render(s){
   el('supervisor').innerHTML = row('decisions', sup.decisions||0) + row('approved', (sup.statuses||{}).approved||0) +
     row('rejected', (sup.statuses||{}).rejected||0) + row('e-stop', sup.estop_latched?'latched':'clear') +
     row('autonomy ceiling', sup.autonomy_ceiling||'-');
+  const rep = s.report;
+  el('last_run').innerHTML = rep ? (
+    row('status', (rep.status||'-') + ((rep.abort_reason&&rep.abort_reason.length)? ' \u00b7 '+rep.abort_reason.join(', '):'')) +
+    row('lost', (rep.blood_loss_ml||0).toFixed(2)+' ml' + (rep.bleeding_controlled? ' \u00b7 controlled at '+(rep.loss_at_control_ml||0).toFixed(2)+' ml':'')) +
+    row('stops / resumes', ((rep.interruptions||[]).length)+' / '+((rep.recoveries||[]).length)) +
+    row('closure', rep.closure_permitted? 'permitted' : 'blocked') +
+    row('decisions', (rep.decisions||0)+' ('+((rep.decision_statuses||{}).rejected||0)+' refused)')
+  ) : '<span class="dim">nothing yet</span>';
   const pr = s.pending_recovery;
   const recPanel = el('recovery_panel');
   if (pr) {
@@ -378,11 +438,33 @@ function render(s){
   el('events').textContent = (s.events||[]).slice(-14).map(e=>`${String(e.time_ns||0).padStart(12)} ${e.type} ${e.step_id||e.phase_id||''}`).join('\\n');
   draw(s);
 }
+function renderBriefing(b){
+  if(!b) return;
+  const lim = b.limits||{};
+  const rows = row('procedure', (b.name||'-')+' ('+(b.specialty||'-')+', '+(b.species||'-')+')') +
+    row('steps', (b.steps||0)+' in '+((b.phases||[]).length)+' phases') +
+    row('force cap', (lim.max_tip_force_n||0).toFixed(1)+' N') +
+    row('energy cap', (lim.max_energy_w||0).toFixed(0)+' W') +
+    row('rpm cap', (lim.max_rpm||0).toFixed(0)) +
+    row('speed cap', (lim.max_speed_mps||0).toFixed(3)+' m/s') +
+    row('loss cap', (lim.max_blood_loss_ml||0).toFixed(1)+' ml') +
+    row('autonomy ceiling', b.autonomy_ceiling||'-') +
+    row('closes a vessel with', b.hemostasis_instrument || 'nothing in this pack');
+  const inst = (b.instruments||[]).map(i => row(
+    (i.name||i.instrument_id) + (i.hemostasis? ' (hemostasis)':''),
+    (i.max_tip_force_n||0).toFixed(0)+' N \u00b7 ' +
+    ((i.max_energy_w||0)? (i.max_energy_w+' W') : 'no energy') + ' \u00b7 ' +
+    ((i.max_rpm||0)? (i.max_rpm+' rpm') : 'no rotation') + ' \u00b7 ' +
+    (i.max_uses||1) + ((i.max_uses||1)>1? ' uses':' use'))).join('');
+  el('briefing').innerHTML = rows + '<div style="margin-top:8px"></div>' + inst;
+}
+async function loadBriefing(id){ try{ const b = await (await fetch('/api/pack?procedure_id='+encodeURIComponent(id))).json(); renderBriefing(b);}catch(e){} }
 async function tick(){ try{ const s = await (await fetch('/api/state')).json(); state.snapshot=s; render(s);}catch(e){} }
 el('run').onclick = async () => { await fetch('/api/run', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({procedure_id: el('procedure').value})}); tick(); };
 el('estop').onclick = async () => { await fetch('/api/estop', {method:'POST'}); tick(); };
 window.confirmAction = async (action) => { await fetch('/api/recover', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({action})}); tick(); };
-loadProcedures().then(tick); setInterval(tick, 700);
+el('procedure').addEventListener('change', (e) => loadBriefing(e.target.value));
+loadProcedures().then(() => { loadBriefing(el('procedure').value); tick(); }); setInterval(tick, 700);
 </script></body></html>
 """
 
@@ -422,6 +504,16 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/state":
             self._send(200, json.dumps(self.state.snapshot()).encode("utf-8"))
+            return
+        if parsed.path == "/api/pack":
+            query = parse_qs(parsed.query)
+            procedure_id = (query.get("procedure_id") or ["general_lap_chole"])[0]
+            try:
+                body = json.dumps(self.state.briefing(procedure_id)).encode("utf-8")
+            except KeyError:
+                self._send(404, b'{"error":"unknown procedure"}')
+                return
+            self._send(200, body)
             return
         if parsed.path == "/api/events":
             query = parse_qs(parsed.query)
