@@ -201,6 +201,19 @@ with a 238 mm entry error. So the next attempt starts from a working constraint
 and a wrong relative pose, not from a broken engine, and the numbers to beat are
 the kinematic path's 0.614 mm entry error at 10 of 10.
 
+**And the reason it still cannot puncture, measured 2026-12-29: the dynamic tip
+cannot roll.** Its body is on three slide joints driven by three position servos,
+and `_place_tips` writes only those three (`ctrl[0:3]` and `ctrl[3:6]`) on the
+dynamic-tip path. The mocap path sets `mocap_quat` from `roll_a` and `roll_b`; the
+dynamic path never applies the roll at all. A rigid weld to a tip that cannot
+rotate holds the needle at one orientation, and the drive depends on rolling the
+needle so its tip sweeps down through the membrane. Measured on seed 700: the
+needle sweeps 13.0 degrees over the episode on the dynamic-tip path against 42.4
+degrees on the kinematic one, and it does not puncture. That is a missing degree
+of freedom, not a tuning problem: the tip needs a hinge or a ball joint, or a weld
+with its orientation rows relaxed, before this path can carry a needle through
+tissue.
+
 ## The force-transmitting grasp: tried, and it did not hold
 
 The first attempt at the next step below was made on 2026-12-25 and failed, and

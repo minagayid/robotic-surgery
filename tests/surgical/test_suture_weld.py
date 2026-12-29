@@ -96,9 +96,13 @@ class WeldTests(unittest.TestCase):
         - a traced run of seed 700 goes NaN in the needle's free joint at 4.008 s.
 
         The kinematic path is unaffected and measured: 10 of 10 complete, entry error
-        0.614 mm mean. Making the weld path carry the thread's weight is its own piece
-        of work, recorded in docs/SUTURING_TASK.md rather than hidden by reverting the
-        thread. The entry bound below is deliberate: it is what a real fix has to
+        0.614 mm mean. The root cause is structural rather than a tuning problem: the
+        dynamic tip is three slide joints with three position servos, and the roll the
+        drive depends on is never applied to it - `_place_tips` writes only ctrl[0:3]
+        and ctrl[3:6]. Measured on seed 700, the needle sweeps 13.0 degrees on this
+        path against 42.4 on the kinematic one. The tip needs a rotational degree of
+        freedom before the weld can carry a needle through tissue. Recorded in
+        docs/SUTURING_TASK.md rather than hidden by reverting the thread. The entry bound below is deliberate: it is what a real fix has to
         clear, so a future pass cannot be a needle that wandered to a large bite.
         """
 

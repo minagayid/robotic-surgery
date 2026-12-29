@@ -148,7 +148,10 @@ class SuturingTests(unittest.TestCase):
         700 hand over and never puncture (bite 0.0 mm, no entry error), and 701
         reports a completion with a 230.8 mm bite and a 264.5 mm entry error - a lost
         needle, not a puncture. The bound below is kept so that a future pass means
-        the drive works, not that a needle wandered.
+        the drive works, not that a needle wandered. The reason none of them puncture
+        is structural: the dynamic tip has three slide joints and no rotation, so the
+        roll the drive needs is never applied (13.0 degrees swept against 42.4 on the
+        kinematic path).
         """
         from suture_env import SutureEnv
         from suture_expert import run_episode
