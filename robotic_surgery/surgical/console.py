@@ -105,6 +105,14 @@ class ConsoleState:
             return None
         return RecoveryAction(choice, chosen["description"], tuple(resolvable))
 
+    def next_step_of(self, session: SurgicalSession) -> dict[str, Any]:
+        """What the pack says comes next, and what it requires - not what to do.
+
+        When it cannot be determined from the pack, this says so. A console that
+        guesses the nearest step would be inventing a procedure.
+        """
+        return session.engine.upcoming()
+
     def interlocks_of(self, session: SurgicalSession) -> dict[str, Any]:
         """What each phase requires, and what would happen if it were checked now.
 
@@ -331,6 +339,7 @@ class ConsoleState:
                 "pending_recovery": self.pending_recovery,
                 "last_refusal": self.last_refusal,
                 "interlocks": self.interlocks_of(session),
+                "next_step": self.next_step_of(session),
                 "tip": [round(value, 5) for value in session.patient.tip()],
                 "joints": [round(value, 4) for value in session.patient.joints],
                 "bodies": [body.to_dict() for body in session.patient.bodies],
@@ -396,7 +405,8 @@ pre{max-height:220px;overflow:auto;margin:0;font-size:12px;color:var(--dim)}
     <h2>Plan view (depth vs lateral offset)</h2>
     <canvas id="scene" width="760" height="300"></canvas>
     <div class="grid2" style="margin-top:10px">
-      <div><h2>Case</h2><div id="case"></div></div>
+      <div><h2>Case</h2><div id="case"></div>
+        <h2 style="margin-top:10px">Next step, from the pack</h2><div id="next"></div></div>
       <div><h2>Force</h2><div id="force"></div></div>
     </div>
   </section>
@@ -460,6 +470,15 @@ function render(s){
   el('case').innerHTML = row('procedure', s.procedure||'-') + row('phase', s.phase||'-') +
     row('species', s.species||'-') + row('tip x/y/z mm', s.tip? s.tip.map(v=>(v*1000).toFixed(1)).join(' / ') : '-') +
     row('steps done', s.report ? s.report.steps_completed.length : (s.events||[]).filter(e=>e.type==='step_completed').length);
+  const nx = s.next_step||{determinable:false, reason:'no case'};
+  el('next').innerHTML = nx.determinable
+    ? row('step', `${nx.step_id} \u00b7 ${nx.kind}`) +
+      row('phase', `${nx.phase_id} \u00b7 ${nx.phase_title}`) +
+      row('instrument', nx.instrument_id||'none') +
+      row('autonomy \u00b7 force limit', `${nx.autonomy} \u00b7 ${(nx.force_limit_n||0).toFixed(1)} N`) +
+      row('requires', (nx.required_interlocks||[]).join(', ')||'no interlocks')
+    : `<div class="row" style="display:block"><span class="dim">step</span> not determinable from the pack</div>` +
+      `<div class="dim" style="padding:3px 0">${nx.reason}</div>`;
   const f = s.force_n||0, lim = s.force_limit_n||1;
   el('force').innerHTML = row('measured', f.toFixed(2)+' N') + row('limit', lim.toFixed(1)+' N') +
     row('margin', ((1-f/lim)*100).toFixed(0)+'%') + `<div style="margin-top:6px;height:8px;background:#1d2431;border-radius:4px"><div style="height:8px;border-radius:4px;width:${Math.min(100,f/lim*100)}%;background:${f/lim>0.8?'#ff5c5c':'#3ddc97'}"></div></div>`;

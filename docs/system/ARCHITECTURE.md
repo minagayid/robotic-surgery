@@ -137,6 +137,20 @@ instrument state, supervisor counts, event stream, and a plan view. `render.py`
 writes a two-panel PNG of the same scene with no third-party dependency, so the
 geometry can be inspected in CI and in review.
 
+Every panel is computed from the same state the engine and the supervisor act on:
+the briefing reads the pack, the interlock panel reads the supervisor's own
+required/attested sets, the comparison reads the stored last run, and the event
+stream groups the journal. None of them carries a verdict.
+
+The next-step line is the one that needs its limit stated. It reads the pack's own
+step list and shows the next step id and kind, the phase, the instrument the step
+names, the autonomy level, the force limit, and the interlocks the phase requires.
+It is a statement of requirement, not advice: the console does not say what the
+operator should do, because in a training environment that would be clinical
+direction. When the pack does not define a next step - the case has not started,
+or its last step is running or done - the line says `not determinable from the
+pack` and gives the reason, rather than naming the nearest step.
+
 ## Data flow of one command
 
 ```text

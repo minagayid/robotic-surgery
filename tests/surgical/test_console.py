@@ -314,6 +314,40 @@ class ConsoleTests(unittest.TestCase):
         self.assertTrue([phase for phase in interlocks["phases"] if phase["active"]])
         self.assertEqual(set(interlocks), {"phases", "active", "attestable"})
 
+    def test_the_next_step_is_stated_not_recommended(self) -> None:
+        from robotic_surgery.surgical.complications import SCENARIOS
+        from robotic_surgery.surgical.session import SurgicalSession
+
+        session = SurgicalSession.start("general_lap_chole", memory_journal=True)
+        complication = next(item for item in SCENARIOS if item.name == "force_sensor_fault")
+        complication.apply(session)
+        session.run()
+        with self.server.state.lock:
+            self.server.state.session = session
+        next_step = self.server.state.snapshot()["next_step"]
+        self.assertTrue(next_step["determinable"])
+        self.assertEqual(next_step["step_id"], "survey_abdomen")
+        self.assertEqual(next_step["phase_id"], "access")
+        self.assertEqual(next_step["required_interlocks"], ["anesthesia_ack", "sterile_field"])
+        # requirements only: nothing that reads as advice
+        self.assertEqual(set(next_step), {"determinable", "phase_id", "phase_title", "step_id",
+                                          "kind", "instrument_id", "autonomy", "force_limit_n",
+                                          "required_interlocks"})
+
+    def test_the_next_step_says_when_it_cannot_be_determined(self) -> None:
+        from robotic_surgery.surgical.session import SurgicalSession
+
+        session = SurgicalSession.start("general_lap_chole", memory_journal=True)
+        with self.server.state.lock:
+            self.server.state.session = session
+        next_step = self.server.state.snapshot()["next_step"]
+        self.assertFalse(next_step["determinable"])
+        self.assertIn("has not started", next_step["reason"])
+        session.run()
+        next_step = self.server.state.snapshot()["next_step"]
+        self.assertFalse(next_step["determinable"])
+        self.assertIn("defines no step after", next_step["reason"])
+
     def test_unknown_route(self) -> None:
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen("http://127.0.0.1:8871/nope", timeout=2)

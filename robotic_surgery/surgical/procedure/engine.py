@@ -280,12 +280,57 @@ class ProcedureEngine:
         self._field_ready = False
 
     # ------------------------------------------------------------------ run
+    def upcoming(self) -> dict[str, Any]:
+        """The next step in pack order, with what it requires - never advice.
+
+        Says ``determinable: False`` and why when the pack does not define a next
+        step: the case has not started, or the last step of the pack is running or
+        done. A console must say that rather than guess the nearest step.
+        """
+        phases = self.pack.phases
+        cursor = getattr(self, "_cursor", None)
+        if cursor is None:
+            return {"determinable": False, "reason": "the case has not started"}
+        phase_index, step_index = cursor
+        if phase_index >= len(phases):
+            return {"determinable": False,
+                    "reason": "the case is past the last phase of the pack"}
+        phase = phases[phase_index]
+        next_index = step_index + 1
+        next_phase_index = phase_index
+        if next_index >= len(phase.steps):
+            next_phase_index = phase_index + 1
+            while next_phase_index < len(phases) and not phases[next_phase_index].steps:
+                next_phase_index += 1
+            if next_phase_index >= len(phases):
+                return {
+                    "determinable": False,
+                    "reason": (
+                        f"the pack defines no step after {phase.steps[-1].step_id} "
+                        f"in {phase.phase_id}, the last phase"
+                    ),
+                }
+            phase = phases[next_phase_index]
+            next_index = 0
+        step = phase.steps[next_index]
+        return {
+            "determinable": True,
+            "phase_id": phase.phase_id,
+            "phase_title": phase.title,
+            "step_id": step.step_id,
+            "kind": step.kind,
+            "instrument_id": step.instrument_id or "",
+            "autonomy": step.autonomy_level,
+            "force_limit_n": step.force_limit_n,
+            "required_interlocks": list(phase.required_interlocks),
+        }
+
     def run(self) -> ProcedureReport:
         self._prepare_field()
         self._event({"type": "procedure_started", "procedure_id": self.pack.procedure_id, "specialty": self.pack.specialty, "species": self.pack.species, "phases": [phase.phase_id for phase in self.pack.phases]})
         try:
-            for phase in self.pack.phases:
-                self._run_phase(phase)
+            for phase_index, phase in enumerate(self.pack.phases):
+                self._run_phase(phase, phase_index)
         except StepAborted as exc:
             self.report.status = "aborted"
             self.report.abort_reason = exc.reasons
@@ -359,14 +404,15 @@ class ProcedureEngine:
             self.patient.instrument_id = self.pack.instruments[0]
 
     # --------------------------------------------------------------- phases
-    def _run_phase(self, phase: PhaseSpec) -> None:
+    def _run_phase(self, phase: PhaseSpec, phase_index: int = 0) -> None:
         self.supervisor.enter_phase(phase.phase_id, phase.allowed_instruments, phase.required_interlocks)
         attested = self.care_team.prepare(phase, self.patient.time_ns)
         ok, reasons = self.supervisor.interlocks.evaluate(phase.required_interlocks)
         self._event({"type": "phase_started", "phase_id": phase.phase_id, "title": phase.title, "attested": attested, "interlocks_ok": ok, "reasons": reasons})
         if not ok:
             raise StepAborted(phase.phase_id, reasons)
-        for step in phase.steps:
+        for step_index, step in enumerate(phase.steps):
+            self._cursor = (phase_index, step_index)
             attempt = 0
             while True:
                 try:
