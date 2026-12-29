@@ -100,6 +100,8 @@ class ProcedureReport:
     energy_j: float = 0.0
     duration_s: float = 0.0
     blood_loss_ml: float = 0.0
+    bleeding_controlled: bool = False
+    loss_at_control_ml: float = 0.0
     decisions: int = 0
     decision_statuses: Mapping[str, int] = field(default_factory=dict)
     counts_reconciled: bool = False
@@ -126,6 +128,8 @@ class ProcedureReport:
             "energy_j": round(self.energy_j, 4),
             "duration_s": round(self.duration_s, 3),
             "blood_loss_ml": round(self.blood_loss_ml, 4),
+            "bleeding_controlled": self.bleeding_controlled,
+            "loss_at_control_ml": round(self.loss_at_control_ml, 4),
             "decisions": self.decisions,
             "decision_statuses": dict(self.decision_statuses),
             "counts_reconciled": self.counts_reconciled,
@@ -231,6 +235,22 @@ class ProcedureEngine:
             })
             self._safe_retract()
             self.report.field_clear_after_abort = not self.instruments.field
+            # A case that stopped with a vessel open does not leave it open. The
+            # pack names the instrument it would use; if it names none, the report
+            # says the bleeding was not controlled instead of implying it was.
+            if self.patient.open_vessels:
+                if self.pack.hemostasis_instrument:
+                    outcome = self.patient.control_bleeding(self.pack.hemostasis_instrument)
+                    self.report.bleeding_controlled = True
+                    self.report.loss_at_control_ml = float(outcome["loss_at_control_ml"])
+                    self._event({"type": "bleeding_controlled", "step_id": exc.step_id, **outcome})
+                else:
+                    self._event({
+                        "type": "bleeding_uncontrolled",
+                        "step_id": exc.step_id,
+                        "open_vessels": sorted(self.patient.open_vessels),
+                        "reason": "pack_names_no_hemostasis_instrument",
+                    })
         else:
             self.report.status = "completed"
             self._event({"type": "procedure_completed", "procedure_id": self.pack.procedure_id})

@@ -71,6 +71,22 @@ class MatrixTests(unittest.TestCase):
                 self.assertIn("sensor_unhealthy", case["abort_reason"])
                 self.assertEqual(case["blood_loss_ml"], 0.0)
 
+    def test_every_bleeding_case_ends_with_the_vessel_either_closed_or_declared_open(self) -> None:
+        """Four packs carry an instrument that can close a vessel and four do not.
+
+        Either outcome is honest; what is not allowed is a bleeding case that says
+        nothing about the vessel it opened.
+        """
+        for procedure_id in self.matrix:
+            with self.subTest(procedure=procedure_id):
+                case = self.cases(procedure_id, "vessel_bleed")
+                if case["hemostasis_instrument"]:
+                    self.assertTrue(case["bleeding_controlled"])
+                    self.assertAlmostEqual(case["loss_at_control_ml"], case["blood_loss_ml"], places=3)
+                else:
+                    self.assertFalse(case["bleeding_controlled"])
+                    self.assertGreater(case["blood_loss_ml"], 0.0)
+
     def test_the_summary_counts_what_the_matrix_ran(self) -> None:
         summary = summarise_matrix(self.matrix)
         self.assertEqual(summary["packs"], len(self.matrix))

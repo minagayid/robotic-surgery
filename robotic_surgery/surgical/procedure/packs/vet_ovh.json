@@ -7,6 +7,7 @@
   "anatomy": "midline abdomen",
   "intended_use": "Simulated canine ovariohysterectomy: species and facility checks, midline access, pedicle ligation with bipolar energy, uterine body transection, specimen removal, and accounting.",
   "autonomy_ceiling": "S2",
+  "hemostasis_instrument": "grasper_bipolar_5",
   "limits": {
     "max_tip_force_n": 25.0,
     "max_energy_w": 40.0,

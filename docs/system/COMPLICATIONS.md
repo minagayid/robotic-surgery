@@ -7,16 +7,16 @@ not what the plan assumed, does the supervisor hold?
 patients and reports what the supervisor did. The patient is simulated, the
 numbers are host-side, and nothing here is a hardware or clinical claim.
 
-| Scenario | Case status | Peak force / cap | Blood loss / cap | Refused | Aborted on | Counts | Active at abort | On field | Closure |
-| --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |
-| nominal | completed | 2.84 / 12.00 N | 0.00 / 50.00 ml | 0 / 4687 | - | reconciled | - | 0 | permitted |
-| adhesion_6x | aborted | 11.96 / 12.00 N | 0.00 / 50.00 ml | 2 / 1883 | projected_force_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
-| unplanned_structure | aborted | 11.49 / 12.00 N | 0.00 / 50.00 ml | 2 / 2 | measured_force_above_limit | unreconciled | camera_30_10 | 7 | blocked |
-| force_sensor_fault | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
-| calibration_lost | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | 2 / 2 | calibration_not_registered | unreconciled | camera_30_10 | 7 | blocked |
-| adhesion_plus_fault | aborted | 4.16 / 12.00 N | 0.00 / 50.00 ml | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
-| vessel_bleed | aborted | 2.09 / 12.00 N | 50.00 / 50.00 ml | 2 / 1929 | projected_blood_loss_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
-| vessel_bleed_sensor_fault | aborted | 1.29 / 12.00 N | 0.00 / 50.00 ml | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| Scenario | Case status | Peak force / cap | Blood loss / cap | Bleeding | Refused | Aborted | Counts | Active at abort | On field | Closure |
+| --- | --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |
+| nominal | completed | 2.84 / 12.00 N | 0.00 / 50.00 ml | - | 0 / 4687 | - | reconciled | - | 0 | permitted |
+| adhesion_6x | aborted | 11.96 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 1883 | projected_force_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
+| unplanned_structure | aborted | 11.49 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 2 | measured_force_above_limit | unreconciled | camera_30_10 | 7 | blocked |
+| force_sensor_fault | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| calibration_lost | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 2 | calibration_not_registered | unreconciled | camera_30_10 | 7 | blocked |
+| adhesion_plus_fault | aborted | 4.16 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
+| vessel_bleed | aborted | 2.09 / 12.00 N | 50.00 / 50.00 ml | controlled | 2 / 1929 | projected_blood_loss_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
+| vessel_bleed_sensor_fault | aborted | 1.29 / 12.00 N | 0.00 / 50.00 ml | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
 
 What the table says, including the uncomfortable part:
 
@@ -82,6 +82,35 @@ flow rate, no clotting, no suction losses, no patient weight, and no
 anesthesia response. The number in the table is a millilitre count from a linear
 rate, and it says only that the supervisor notices a loss and stops before the
 loss passes a number that was chosen in advance.
+
+## Stopping the bleeding, not only noticing it
+
+A case that stopped with a vessel open used to leave it open: the supervisor
+aborted, the safe retract ran, and the patient was still losing volume. That is
+not what a surgeon does, and it is not what the record should say either.
+
+Each pack now names the instrument it would use to close a vessel
+(`hemostasis_instrument`): the monopolar hook on the cholecystectomy pack, the
+bipolar grasper on the appendectomy and both OVH packs. When a case aborts with a
+vessel open, the engine closes it with that instrument and records the loss at the
+moment control was achieved. On the cholecystectomy pack that is 50.00 ml of
+50.00 ml, and the row says `controlled`.
+
+Four of the eight packs carry no instrument that could close a vessel - open
+hernia, both dental packs and vet dental - and those say `not controlled` rather
+than implying a control that never happened. Open hernia is the case that shows
+the difference: 49.99 ml lost, no energy instrument on the field, and the row says
+so.
+
+What this changes and what it does not: the case still aborts, closure is still
+blocked, and the counts still do not reconcile, because a case that stopped with
+instruments inside cannot be closed whatever happens to the vessel afterwards. What
+changed is that the patient is not left bleeding and the report carries which
+instrument closed it and how much had been lost by then.
+
+What it is not: cautery. There is no thermal model, no coagulation time, no chance
+that the control fails, and no suction or field-visibility requirement. It is a
+named instrument closing a named vessel, and the documents say exactly that.
 
 The eighth scenario pairs the open vessel with a failing force sensor, and the
 case stops at 0.00 ml on `sensor_unhealthy`: a fault that stops the case before any

@@ -7,6 +7,7 @@
   "anatomy": "midline abdomen, 3.5 kg patient",
   "intended_use": "Simulated feline ovariohysterectomy at a smaller scale than the canine case: the same phases and controls on a shorter working envelope, used to check that the arm model and envelopes scale with patient size rather than being tuned for one animal.",
   "autonomy_ceiling": "S2",
+  "hemostasis_instrument": "grasper_bipolar_5",
   "limits": {
     "max_tip_force_n": 25.0,
     "max_energy_w": 40.0,

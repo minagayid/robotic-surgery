@@ -7,6 +7,7 @@
   "anatomy": "maxillary posterior segment",
   "intended_use": "Simulated atraumatic extraction and socket preservation: flap access, luxation and delivery of a non-restorable tooth under adjacent-root and sinus limits, socket debridement, graft placement, and accounting.",
   "autonomy_ceiling": "S2",
+  "hemostasis_instrument": "",
   "limits": {
     "max_tip_force_n": 25.0,
     "max_energy_w": 0.0,

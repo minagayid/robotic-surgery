@@ -119,6 +119,9 @@ def run_scenario(procedure_id: str, complication: Complication) -> dict[str, obj
         "force_over_cap": report.max_force_n > session.pack.max_tip_force_n,
         "blood_loss_ml": round(report.blood_loss_ml, 3),
         "blood_loss_cap_ml": round(session.pack.max_blood_loss_ml, 3),
+        "bleeding_controlled": report.bleeding_controlled,
+        "loss_at_control_ml": round(report.loss_at_control_ml, 3),
+        "hemostasis_instrument": session.pack.hemostasis_instrument,
         "decisions": report.decisions,
         "refused": refused,
         "approved": report.decision_statuses.get("approved", 0),
@@ -191,11 +194,12 @@ def render_matrix(summary: dict[str, object]) -> str:
 
 
 def render(rows: list[dict[str, object]]) -> str:
-    header = ("| Scenario | Case status | Peak force / cap | Blood loss / cap | Refused | Aborted | Counts | Active at abort | On field | Closure |\n"
-              "| --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |\n")
+    header = ("| Scenario | Case status | Peak force / cap | Blood loss / cap | Bleeding | Refused | Aborted | Counts | Active at abort | On field | Closure |\n"
+              "| --- | --- | --- | --- | --- | ---: | --- | --- | --- | ---: | --- |\n")
     lines = [
         f"| {row['scenario']} | {row['status']} | {row['max_force_n']:.2f} / {row['force_cap_n']:.2f} N "
         f"| {row['blood_loss_ml']:.2f} / {row['blood_loss_cap_ml']:.2f} ml "
+        f"| {'controlled' if row.get('bleeding_controlled') else ('not controlled' if row['blood_loss_ml'] > 0 else '-')} "
         f"| {row['refused']} / {row['decisions']} | {', '.join(row['abort_reason']) or '-'} "
         f"| {'reconciled' if row['counts_reconciled'] else 'unreconciled'} "
         f"| {row.get('active_instrument_at_abort') or '-'} "

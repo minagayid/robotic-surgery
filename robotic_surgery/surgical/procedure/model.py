@@ -109,6 +109,10 @@ class ProcedurePack:
     phases: tuple[PhaseSpec, ...]
     schema_version: int = 1
     max_blood_loss_ml: float = 0.0
+    # The instrument this pack would use to stop a bleeding vessel, by name. Empty
+    # means the set has nothing that can: a case that opens a vessel on such a pack
+    # reports that it could not control the bleeding rather than pretending.
+    hemostasis_instrument: str = ""
 
     def __post_init__(self) -> None:
         if self.schema_version != 1:
@@ -119,6 +123,9 @@ class ProcedurePack:
             raise PackError("unknown autonomy ceiling")
         if AUTONOMY_LEVELS.index(self.autonomy_ceiling) > AUTONOMY_LEVELS.index(GOVERNED_CEILING):
             raise PackError("pack requests autonomy above the governed ceiling")
+        if self.hemostasis_instrument and self.hemostasis_instrument not in self.instruments:
+            raise PackError(
+                f"hemostasis instrument {self.hemostasis_instrument} is not on this pack's field")
         for instrument_id in self.instruments:
             spec = get_spec(instrument_id)
             if not spec.supports(self.specialty):
@@ -176,6 +183,7 @@ class ProcedurePack:
                 "max_rpm": self.max_rpm,
                 "max_speed_mps": self.max_speed_mps,
                 "max_blood_loss_ml": self.max_blood_loss_ml,
+                "hemostasis_instrument": self.hemostasis_instrument,
             },
             "instruments": list(self.instruments),
             "fixtures": [dict(fixture) for fixture in self.fixtures],
@@ -235,6 +243,7 @@ def load_pack(data: Mapping[str, Any]) -> ProcedurePack:
         phases=phases,
         schema_version=int(data.get("schema_version", 1)),
         max_blood_loss_ml=float(limits.get("max_blood_loss_ml", 0.0)),
+        hemostasis_instrument=str(data.get("hemostasis_instrument", "")),
     )
 
 

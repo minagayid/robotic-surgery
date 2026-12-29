@@ -7,6 +7,7 @@
   "anatomy": "right iliac fossa",
   "intended_use": "Simulated laparoscopic appendectomy: pre-operative checks, access, exposure of the appendix, mesoappendix division with bipolar energy, appendiceal base ligation and division, specimen retrieval, withdrawal and accounting.",
   "autonomy_ceiling": "S2",
+  "hemostasis_instrument": "grasper_bipolar_5",
   "limits": {
     "max_tip_force_n": 12.0,
     "max_energy_w": 60.0,

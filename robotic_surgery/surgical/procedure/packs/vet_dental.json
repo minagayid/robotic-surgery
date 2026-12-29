@@ -7,6 +7,7 @@
   "anatomy": "mandibular dental arch",
   "intended_use": "Simulated veterinary dental procedure: pre-anaesthetic checks, oral access, ultrasonic scaling, surgical extraction of a diseased tooth under nerve and root limits, withdrawal and accounting.",
   "autonomy_ceiling": "S2",
+  "hemostasis_instrument": "",
   "limits": {
     "max_tip_force_n": 25.0,
     "max_energy_w": 0.0,

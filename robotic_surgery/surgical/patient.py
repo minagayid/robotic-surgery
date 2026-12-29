@@ -113,6 +113,8 @@ class SimulatedPatientSide:
     # vessel that has been punctured keeps bleeding after the tip leaves it: there
     # is no coagulation in this model and nothing closes a vessel again.
     open_vessels: dict[str, float] = field(default_factory=dict)
+    bleeding_controlled: bool = False
+    loss_at_control_ml: float = 0.0
     history: list[ExecutionRecord] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -130,6 +132,26 @@ class SimulatedPatientSide:
     def bleed_rate_ml_per_s(self) -> float:
         """Loss rate from vessels this case has already opened."""
         return sum(self.open_vessels.values())
+
+    def control_bleeding(self, instrument_id: str) -> dict[str, object]:
+        """Close every vessel this case has opened, and record what it cost.
+
+        A surgeon does not walk away from an open vessel, and neither should the
+        case: the loss stops here and the amount lost up to this moment is recorded.
+        What this is not: cautery. There is no thermal model, no coagulation time and
+        no chance of the control failing. It is a named instrument closing a named
+        vessel, and the report says which.
+        """
+        closed = sorted(self.open_vessels)
+        loss = self.blood_loss_ml
+        self.open_vessels.clear()
+        self.bleeding_controlled = bool(closed)
+        self.loss_at_control_ml = loss
+        return {
+            "instrument": instrument_id,
+            "closed": closed,
+            "loss_at_control_ml": round(loss, 3),
+        }
 
     def _update_open_vessels(self) -> None:
         """Open any vessel the tip has just pushed past its threshold."""
@@ -213,6 +235,8 @@ class SimulatedPatientSide:
             "energy_j": self.energy_j,
             "blood_loss_ml": self.blood_loss_ml,
             "open_vessels": dict(self.open_vessels),
+            "bleeding_controlled": self.bleeding_controlled,
+            "loss_at_control_ml": self.loss_at_control_ml,
             "calibration_id": self.calibration_id,
             "instrument_id": self.instrument_id,
             "bodies": [body.to_dict() for body in self.bodies],

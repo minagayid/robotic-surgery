@@ -7,6 +7,7 @@
   "anatomy": "mandibular posterior segment",
   "intended_use": "Simulated guided implant workflow: registration, sequential osteotomy with depth and torque limits, implant placement, torque verification, and accounting.",
   "autonomy_ceiling": "S2",
+  "hemostasis_instrument": "",
   "limits": {
     "max_tip_force_n": 20.0,
     "max_energy_w": 0.0,

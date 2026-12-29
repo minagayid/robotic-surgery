@@ -55,6 +55,29 @@ class ComplicationTests(unittest.TestCase):
                 row = run_scenario("general_lap_chole", self.scenario(name))
                 self.assertEqual(row["blood_loss_ml"], 0.0)
 
+    def test_a_bleeding_case_does_not_leave_the_vessel_open(self):
+        """The case stops, and the pack's hemostasis instrument closes what it opened."""
+        row = run_scenario("general_lap_chole", self.scenario("vessel_bleed"))
+        self.assertTrue(row["bleeding_controlled"])
+        self.assertEqual(row["hemostasis_instrument"], "hook_mono_5")
+        self.assertAlmostEqual(row["loss_at_control_ml"], row["blood_loss_ml"], places=3)
+        # controlling the bleeding does not un-abort the case or permit closure
+        self.assertEqual(row["status"], "aborted")
+        self.assertFalse(row["closure_permitted"])
+
+    def test_a_pack_with_nothing_to_control_bleeding_says_so(self):
+        """Open hernia carries no energy instrument, so it cannot claim control."""
+        row = run_scenario("general_open_hernia", self.scenario("vessel_bleed"))
+        self.assertEqual(row["status"], "aborted")
+        self.assertGreater(row["blood_loss_ml"], 0.0)
+        self.assertFalse(row["bleeding_controlled"])
+        self.assertEqual(row["hemostasis_instrument"], "")
+
+    def test_a_case_that_never_bleeds_never_reports_control(self):
+        row = run_scenario("general_lap_chole", self.scenario("nominal"))
+        self.assertFalse(row["bleeding_controlled"])
+        self.assertEqual(row["loss_at_control_ml"], 0.0)
+
     def test_the_loss_cap_comes_from_the_pack(self):
         row = run_scenario("general_lap_chole", self.scenario("vessel_bleed"))
         self.assertGreater(row["blood_loss_cap_ml"], 0.0)

@@ -12,7 +12,7 @@
 | Teleoperation mapping | real algorithms; no console hardware, synthetic input |
 | Camera pose input (registration, tracking) | new and working on rendered camera images; no physical camera or printed sheet yet |
 | Wire protocol and hardware boundary | codec real and loopback-verified; never run against a controller |
-| Simulated patient | stub: spherical tissue, linear stiffness, a linear bleed rate past a penetration threshold; no deformation, no coagulation, no hemodynamics |
+| Simulated patient | stub: spherical tissue, linear stiffness, a linear bleed rate past a penetration threshold, and a named instrument that closes an open vessel; no deformation, no coagulation, no hemodynamics |
 | Console | real UI over simulated state |
 
 The patient is simulated, the clock is simulated, no hardware has been

@@ -7,6 +7,7 @@
   "anatomy": "hepatobiliary",
   "intended_use": "Simulated four-port laparoscopic cholecystectomy used to exercise the full software path: pre-operative checks, access, critical-view exposure, Calot dissection, clip-and-cut, detachment, retrieval, accounting, and closure.",
   "autonomy_ceiling": "S2",
+  "hemostasis_instrument": "hook_mono_5",
   "limits": {
     "max_tip_force_n": 12.0,
     "max_energy_w": 60.0,

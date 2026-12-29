@@ -7,6 +7,7 @@
   "anatomy": "inguinal canal",
   "intended_use": "Simulated open (non-laparoscopic) inguinal hernia repair: open access, sac dissection and reduction, mesh placement, layered closure with suture, and accounting. Exercises the open-instrument path rather than the endoscopic one.",
   "autonomy_ceiling": "S2",
+  "hemostasis_instrument": "",
   "limits": {
     "max_tip_force_n": 18.0,
     "max_energy_w": 40.0,
