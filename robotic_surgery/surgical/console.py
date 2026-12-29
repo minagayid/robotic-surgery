@@ -65,6 +65,27 @@ class ConsoleState:
                 "phase": summary.get("phase"),
                 "force_n": round(session.patient.contact_force(), 3),
                 "force_limit_n": session.pack.max_tip_force_n,
+                # The bleeding state, live. An operator who cannot see the loss
+                # climbing is looking at a dashboard, not a case.
+                "bleeding": {
+                    "loss_ml": round(session.patient.blood_loss_ml, 3),
+                    "cap_ml": round(session.pack.max_blood_loss_ml, 3),
+                    "rate_ml_per_s": round(session.patient.bleed_rate_ml_per_s(), 3),
+                    "open_vessels": sorted(session.patient.open_vessels),
+                    "closed_vessels": sorted(session.patient.closed_vessels),
+                    "controlled": session.patient.bleeding_controlled,
+                    "loss_at_control_ml": round(session.patient.loss_at_control_ml, 3),
+                    "hemostasis_instrument": session.pack.hemostasis_instrument,
+                },
+                # What the case record says, not what the numbers say: every stop,
+                # every operator action, every refusal. A resumed case must never
+                # read as a clean one on this page.
+                "record": {
+                    "interruptions": list(session.engine.report.interruptions),
+                    "recoveries": list(session.engine.report.recoveries),
+                    "refused": list(session.engine.report.recovery_refused),
+                    "resumed": bool(session.engine.report.resumed),
+                },
                 "tip": [round(value, 5) for value in session.patient.tip()],
                 "joints": [round(value, 4) for value in session.patient.joints],
                 "bodies": [body.to_dict() for body in session.patient.bodies],
@@ -115,6 +136,7 @@ pre{max-height:220px;overflow:auto;margin:0;font-size:12px;color:var(--dim)}
   <button id="run">Run case</button>
   <button id="estop" style="border-color:#5c2a2a;color:#ff9a9a">Emergency stop</button>
   <span id="status" class="badge ok">idle</span>
+  <span id="record" class="badge ok">no stop</span>
 </header>
 <main>
   <section class="panel">
@@ -128,6 +150,12 @@ pre{max-height:220px;overflow:auto;margin:0;font-size:12px;color:var(--dim)}
   <section class="panel">
     <h2>Supervisor</h2><div id="supervisor"></div>
     <h2 style="margin-top:12px">Instruments</h2><div id="instruments"></div>
+  </section>
+  <section class="panel">
+    <h2>Bleeding</h2><div id="bleeding"></div>
+  </section>
+  <section class="panel">
+    <h2>Case record</h2><div id="record_detail"></div>
   </section>
   <section class="panel" style="grid-column:1/3">
     <h2>Event stream</h2><pre id="events"></pre>
@@ -185,6 +213,38 @@ function render(s){
   el('supervisor').innerHTML = row('decisions', sup.decisions||0) + row('approved', (sup.statuses||{}).approved||0) +
     row('rejected', (sup.statuses||{}).rejected||0) + row('e-stop', sup.estop_latched?'latched':'clear') +
     row('autonomy ceiling', sup.autonomy_ceiling||'-');
+  const bl = s.bleeding||{loss_ml:0,cap_ml:0,open_vessels:[],controlled:false};
+  const cap = bl.cap_ml||0, loss = bl.loss_ml||0;
+  const frac = cap>0 ? Math.min(100, loss/cap*100) : 0;
+  const bleedColour = bl.open_vessels&&bl.open_vessels.length ? '#ff5c5c' : (frac>80 ? '#ffc857' : '#3ddc97');
+  el('bleeding').innerHTML = row('loss', loss.toFixed(2)+' ml') +
+    row('cap', cap>0 ? cap.toFixed(2)+' ml' : 'none set') +
+    row('rate', (bl.rate_ml_per_s||0).toFixed(2)+' ml/s') +
+    row('open vessels', (bl.open_vessels&&bl.open_vessels.length)? bl.open_vessels.join(', ') : 'none') +
+    row('controlled', bl.controlled ? ('yes at '+ (bl.loss_at_control_ml||0).toFixed(2)+' ml') : 'no') +
+    row('instrument', bl.hemostasis_instrument || 'none that can close one') +
+    `<div style="margin-top:6px;height:8px;background:#1d2431;border-radius:4px"><div style="height:8px;border-radius:4px;width:${frac}%;background:${bleedColour}"></div></div>`;
+  const rec = s.record||{interruptions:[],recoveries:[],refused:[],resumed:false};
+  const stops = (rec.interruptions||[]).length;
+  const recBadge = el('record');
+  if (stops && rec.resumed) { recBadge.textContent = 'resumed after ' + stops + ' stop' + (stops>1?'s':''); recBadge.className = 'badge warn'; }
+  else if (stops) { recBadge.textContent = 'stopped: ' + (rec.interruptions[0].reasons||[]).join(', '); recBadge.className = 'badge bad'; }
+  else { recBadge.textContent = 'no stop'; recBadge.className = 'badge ok'; }
+  const block = (title, lines, colour) => '<div style="padding:5px 0;border-bottom:1px dashed #1e2532">' +
+    `<div style="color:${colour}">${title}</div>` +
+    lines.map(l => `<div class="dim">${l}</div>`).join('') + '</div>';
+  const stopRows = (rec.interruptions||[]).map(i => block(
+    'stopped at ' + (i.step_id||'-'),
+    [(i.reasons||[]).join(', '),
+     (i.blood_loss_ml||0).toFixed(2) + ' ml lost, open: ' + (((i.open_vessels||[]).length)? i.open_vessels.join(', ') : 'none'),
+     'driving: ' + (i.active_instrument||'-') + ', on field: ' + ((i.on_field||[]).length)], '#ff5c5c')).join('');
+  const actRows = (rec.recoveries||[]).map(a => block(
+    'resumed by ' + (a.operator||'-'),
+    [(a.action||'-') + ' - ' + (a.description||''),
+     'at ' + (a.blood_loss_ml||0).toFixed(2) + ' ml, open: ' + (((a.open_vessels||[]).length)? a.open_vessels.join(', ') : 'none'),
+     'credential: ' + (a.credential||'-')], '#ffc857')).join('');
+  const refuseRows = (rec.refused||[]).map(r => block('refused', [r], '#8b97a8')).join('');
+  el('record_detail').innerHTML = (stopRows || '<span class="dim">no stop on this case</span>') + actRows + refuseRows;
   const inst = s.instruments||{field:{}};
   el('instruments').innerHTML = Object.values(inst.field||{}).map(i=>row(i.instrument_id, `${i.uses}/${i.uses+i.remaining_uses} uses`)).join('') || '<span class="dim">none on field</span>';
   el('events').textContent = (s.events||[]).slice(-14).map(e=>`${String(e.time_ns||0).padStart(12)} ${e.type} ${e.step_id||e.phase_id||''}`).join('\\n');
