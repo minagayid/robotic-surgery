@@ -43,9 +43,39 @@ data-use agreement, privacy review, license review, or data-custodian signoff.
 | [CholecT50 / CholecT45](https://github.com/CAMMA-public/cholect50) and [CholecTriplet challenge](https://cholectriplet2022.grand-challenge.org/data/) | CholecT50 has 50 laparoscopic cholecystectomy videos with instrument-verb-target triplets, phase labels, and a bounding-box subset; CholecT45 is the public training subset | Instrument/action/target recognition, phase-aware event grounding, temporal anticipation | The challenge describes 45 training videos and a private five-video test set. Keep the private test private; the repository lists CC BY-NC-SA 4.0. |
 | [PhaKIR](https://phakir.re-mic.de/) / [data access](https://phakir.re-mic.de/data/) | The challenge description reports 13 real-world human cholecystectomy videos from three hospitals, with 19 instrument categories, instrument keypoints, instance segmentation, and eight phases | Instrument localization, keypoint/visibility estimation, phase recognition, robust perception across sites | Access is through a controlled release/Zenodo record and the site lists CC BY-NC-SA. Pin the Zenodo release and reconcile the exact released-video count before training. |
 | [Endoscapes](https://camma.u-strasbg.fr/datasets/) | 201 laparoscopic videos with scene segmentation, object detection, and Critical View of Safety assessment annotations | Surgical-scene understanding, safety-relevant visual state estimation, calibrated abstention | Use only the provider-approved release and terms. Critical View labels are not a clinical decision rule. |
-| [MultiBypass140](https://camma.u-strasbg.fr/datasets/) | Multicentric laparoscopic Roux-en-Y gastric bypass video with phases, steps, and intraoperative adverse-event annotations | Procedure-specific workflow recognition and rare-event retrieval | Verify access conditions and annotation definitions with CAMMA; do not transfer labels across procedures without validation. |
+| [MultiBypass140](https://camma.u-strasbg.fr/datasets/) | Multicentric laparoscopic Roux-en-Y gastric bypass video with phase and step labels in milliseconds. 140 cases, 216.5 hours, two centres. Video only: no bounding boxes, no tool-presence labels, no kinematics | Phase recognition, and cross-centre phase generalisation on the published train-on-one-centre/test-on-the-other protocol | Not a basis for instrument detection, tool tracking, gesture recognition or instrument-part segmentation. The five adverse-event classes its README announces do not ship in the labels, so there is no adverse-event supervision here either. See the section below. |
 | [CholecTrack20](https://camma.u-strasbg.fr/datasets/) | 20 laparoscopic cholecystectomy videos with multi-tool tracking, visibility, intracorporeal movement, trajectories, phases, and visual-challenge labels | Tracking, temporal association, occlusion handling, uncertainty/OOD evaluation | Small and procedure-specific; split by complete video/procedure, never by random frames. |
 | [M2CAI16 workflow](https://camma.u-strasbg.fr/datasets/) and [M2CAI16 tool](https://camma.u-strasbg.fr/datasets/) | 41 workflow videos and 15 tool videos from laparoscopic cholecystectomy | Baseline workflow and tool-detection experiments | CAMMA lists request forms. Audit overlap with other cholecystectomy corpora to prevent train/test leakage. |
+
+### What MultiBypass140 can and cannot carry
+
+Recorded 29 December 2026 from a frame-by-frame check of one decoded case against
+its labels. It is here so the next person does not rediscover it after building
+instrument work on the wrong data. It was not re-verified inside this repository.
+
+What is there: 70 cases on Drive, video only. 720x576 MPEG-4 Part 2 at about
+2.7 Mbit/s, standard definition, endoscope-masked, no overlay. The annotations are
+phases and steps with millisecond timestamps - 12 ontology phases and 46 step
+labels - verified against the decoded video to within 61 ms on that one case.
+
+What that supports: phase recognition, and it supports it well - 140 cases across
+216.5 hours from two centres, with a published protocol that trains on one centre
+and tests on the other. Step recognition partly: the step distribution has a tail
+of one or two examples across 140 cases, so the rare steps cannot be learned from
+this set alone.
+
+What it cannot carry at all: instrument detection, tool tracking, gesture
+recognition, instrument-part segmentation. There are no boxes, no tool-presence
+labels and no kinematics, and no amount of training fixes an absent label.
+
+What is announced but absent: the dataset README describes five intraoperative
+adverse-event classes. They do not ship in the labels repository, so no
+adverse-event supervision exists in what is available here. A README is not a
+label file.
+
+If this project wants instrument-level work it needs a set with kinematics -
+JIGSAWS is the obvious one - and the work starts with access, the licence, and a
+split by surgeon and by task, not with a model.
 
 ### Operating-room context, not surgical POV
 
