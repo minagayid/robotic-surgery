@@ -590,8 +590,11 @@ class ProcedureEngine:
             # refused anything: there was nobody to act. Say that, and say why when
             # there was somebody and they could not fix it.
             if isinstance(self.operator, RecoveringOperator):
+                detail = getattr(self.operator, "state", None)
+                detail_reason = getattr(detail, "last_refusal", None) if detail is not None else None
+                suffix = f":{detail_reason}" if detail_reason else ""
                 self.report.recovery_refused = tuple(
-                    f"recovery_not_offered:{reason}" for reason in exc.reasons
+                    f"recovery_not_offered:{reason}{suffix}" for reason in exc.reasons
                 )
                 self._event({"type": "recovery_not_offered", "step_id": exc.step_id, "reasons": list(exc.reasons)})
             return False
@@ -602,6 +605,13 @@ class ProcedureEngine:
             self._event({"type": "recovery_refused", "step_id": exc.step_id, "reasons": unresolvable})
             return False
 
+        self._event({
+            "type": "recovery_confirmed",
+            "step_id": exc.step_id,
+            "action": action.name,
+            "operator": self.operator.operator_id,
+            "credential": self.operator.credential,
+        })
         applied = self._apply_recovery(action)
         if applied is not None:
             self.report.recovery_refused = (applied,)

@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from .procedure.engine import RESOLVABLE_BY, RecoveryAction, RecoveringOperator
 from .procedure.registry import available_procedures
 from .session import SurgicalSession
 
@@ -28,15 +29,102 @@ class ConsoleState:
     lock: threading.Lock = field(default_factory=threading.Lock)
     last_report: dict[str, Any] | None = None
     error: str | None = None
+    # A stop that is waiting for the operator. Nothing resumes the case until a
+    # confirmed action arrives; if nothing arrives within the timeout the case
+    # stops, which is the safe default.
+    pending_recovery: dict[str, Any] | None = None
+    recovery_timeout_s: float = 30.0
+    last_refusal: str | None = None
+    _decision: threading.Event = field(default_factory=threading.Event)
+    _choice: str | None = None
+
+    # ------------------------------------------------------------- recovery
+    def offer_recovery(self, step_id: str, reasons: tuple[str, ...], patient_state: dict[str, Any]) -> RecoveryAction | None:
+        """Put the stop in front of the operator and wait for a confirmed action.
+
+        The refusal path is built first: when no action in this simulation can
+        resolve what stopped the case, the page is told why, and the case stops.
+        """
+        resolvable = [reason for reason in reasons if reason in RESOLVABLE_BY]
+        options: list[dict[str, Any]] = []
+        blocked: str | None = None
+        if not resolvable or len(resolvable) != len(reasons):
+            unrepresentable = [reason for reason in reasons if reason not in RESOLVABLE_BY]
+            blocked = "no action in this simulation resolves: " + ", ".join(unrepresentable)
+        else:
+            for action in sorted({RESOLVABLE_BY[reason] for reason in resolvable}):
+                if action == "control_bleeding":
+                    instrument = patient_state.get("hemostasis_instrument") or ""
+                    vessels = list(patient_state.get("open_vessels") or [])
+                    if not instrument:
+                        blocked = "this pack carries no instrument that can close a vessel"
+                        continue
+                    options.append({
+                        "action": action,
+                        "target": ", ".join(vessels) or "the open vessel",
+                        "description": f"close {', '.join(vessels) or 'the open vessel'} with {instrument}",
+                    })
+                elif action == "re_register_calibration":
+                    options.append({
+                        "action": action,
+                        "target": str(patient_state.get("calibration_id") or "-"),
+                        "description": "re-register the camera and re-attest the calibration id",
+                    })
+        self._decision.clear()
+        self._choice = None
+        self.last_refusal = None
+        self.pending_recovery = {
+            "step_id": step_id,
+            "reasons": list(reasons),
+            "options": options,
+            "blocked": blocked,
+            "blood_loss_ml": patient_state.get("blood_loss_ml"),
+            "open_vessels": list(patient_state.get("open_vessels") or []),
+        }
+        if not options:
+            # No action can resolve this. Leave the explanation on the page until
+            # the next case starts: a disabled button with no reason is worse than
+            # a sentence that says why the case cannot be rescued.
+            self.last_refusal = blocked or "no_action_available"
+            return None
+        answered = self._decision.wait(self.recovery_timeout_s)
+        choice = self._choice
+        self.pending_recovery = None
+        if not answered or not choice:
+            self.last_refusal = f"no confirmed decision within {self.recovery_timeout_s:.0f}s"
+            return None
+        if choice == "none":
+            self.last_refusal = "operator declined to resume"
+            return None
+        chosen = next((option for option in options if option["action"] == choice), None)
+        if chosen is None:
+            self.last_refusal = f"unknown action {choice}"
+            return None
+        return RecoveryAction(choice, chosen["description"], tuple(resolvable))
+
+    def decide_recovery(self, action: str) -> bool:
+        """Record the operator's confirmed choice and let the case thread continue."""
+        if self.pending_recovery is None:
+            return False
+        self._choice = action
+        self._decision.set()
+        return True
 
     def start(self, procedure_id: str) -> bool:
         with self.lock:
             if self.thread is not None and self.thread.is_alive():
                 return False
-            session = SurgicalSession.start(procedure_id, memory_journal=True, case_id=f"console-{procedure_id}")
+            session = SurgicalSession.start(
+                procedure_id,
+                memory_journal=True,
+                case_id=f"console-{procedure_id}",
+                operator=ConsoleOperator(state=self),
+            )
             self.session = session
             self.last_report = None
             self.error = None
+            self.pending_recovery = None
+            self.last_refusal = None
 
             def run() -> None:
                 try:
@@ -86,6 +174,8 @@ class ConsoleState:
                     "refused": list(session.engine.report.recovery_refused),
                     "resumed": bool(session.engine.report.resumed),
                 },
+                "pending_recovery": self.pending_recovery,
+                "last_refusal": self.last_refusal,
                 "tip": [round(value, 5) for value in session.patient.tip()],
                 "joints": [round(value, 4) for value in session.patient.joints],
                 "bodies": [body.to_dict() for body in session.patient.bodies],
@@ -139,6 +229,9 @@ pre{max-height:220px;overflow:auto;margin:0;font-size:12px;color:var(--dim)}
   <span id="record" class="badge ok">no stop</span>
 </header>
 <main>
+  <section class="panel" id="recovery_panel" style="grid-column:1/3;display:none;border-color:#5c2a2a">
+    <h2>Case stopped &middot; operator action required</h2><div id="recovery"></div>
+  </section>
   <section class="panel">
     <h2>Plan view (depth vs lateral offset)</h2>
     <canvas id="scene" width="760" height="300"></canvas>
@@ -213,6 +306,22 @@ function render(s){
   el('supervisor').innerHTML = row('decisions', sup.decisions||0) + row('approved', (sup.statuses||{}).approved||0) +
     row('rejected', (sup.statuses||{}).rejected||0) + row('e-stop', sup.estop_latched?'latched':'clear') +
     row('autonomy ceiling', sup.autonomy_ceiling||'-');
+  const pr = s.pending_recovery;
+  const recPanel = el('recovery_panel');
+  if (pr) {
+    recPanel.style.display = 'block';
+    const head = `<div>stopped at <b>${pr.step_id||'-'}</b>: ${(pr.reasons||[]).join(', ')}</div>` +
+      `<div class="dim">${(pr.blood_loss_ml||0).toFixed(2)} ml lost, open: ${((pr.open_vessels||[]).join(', ')||'none')}</div>`;
+    if (pr.blocked) {
+      el('recovery').innerHTML = head + `<div style="color:#ff5c5c;margin-top:6px">cannot resume: ${pr.blocked}</div>`;
+    } else {
+      const buttons = (pr.options||[]).map(o => `<div style="margin-top:8px;display:flex;gap:10px;align-items:center">` +
+        `<button onclick="confirmAction('${o.action}')">Confirm ${o.action}</button>` +
+        `<span class="dim">${o.description} &middot; target: ${o.target}</span></div>`).join('');
+      el('recovery').innerHTML = head + buttons +
+        `<div style="margin-top:8px"><button onclick="confirmAction('none')" style="border-color:#5c2a2a;color:#ff9a9a">Do not resume</button></div>`;
+    }
+  } else { recPanel.style.display = 'none'; }
   const bl = s.bleeding||{loss_ml:0,cap_ml:0,open_vessels:[],controlled:false};
   const cap = bl.cap_ml||0, loss = bl.loss_ml||0;
   const frac = cap>0 ? Math.min(100, loss/cap*100) : 0;
@@ -253,9 +362,24 @@ function render(s){
 async function tick(){ try{ const s = await (await fetch('/api/state')).json(); state.snapshot=s; render(s);}catch(e){} }
 el('run').onclick = async () => { await fetch('/api/run', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({procedure_id: el('procedure').value})}); tick(); };
 el('estop').onclick = async () => { await fetch('/api/estop', {method:'POST'}); tick(); };
+window.confirmAction = async (action) => { await fetch('/api/recover', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({action})}); tick(); };
 loadProcedures().then(tick); setInterval(tick, 700);
 </script></body></html>
 """
+
+
+@dataclass
+class ConsoleOperator(RecoveringOperator):
+    """The operator at the console: the case waits for a confirmed action."""
+
+    state: ConsoleState | None = None
+    operator_id: str = "console-operator-01"
+    credential: str = "console-confirmed"
+
+    def recover(self, step_id: str, reasons: tuple[str, ...], patient_state: dict[str, Any]):
+        if self.state is None:  # pragma: no cover - defensive
+            return None
+        return self.state.offer_recovery(step_id, reasons, patient_state)
 
 
 class ConsoleHandler(BaseHTTPRequestHandler):
@@ -297,6 +421,11 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             procedure_id = str(payload.get("procedure_id", "general_lap_chole"))
             started = self.state.start(procedure_id)
             self._send(200 if started else 409, json.dumps({"started": started, "procedure_id": procedure_id}).encode("utf-8"))
+            return
+        if parsed.path == "/api/recover":
+            action = str(payload.get("action", ""))
+            accepted = self.state.decide_recovery(action)
+            self._send(200 if accepted else 409, json.dumps({"accepted": accepted, "action": action}).encode("utf-8"))
             return
         if parsed.path == "/api/estop":
             self.state.emergency_stop()
