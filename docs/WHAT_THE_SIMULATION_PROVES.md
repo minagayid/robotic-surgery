@@ -40,7 +40,10 @@ the learning loop and the evaluation harness all work end to end.
 
 - **It is not surgery.** There is no tissue, no blood, no anatomy, no
   deformation, no camera, no wrist, no force feedback, and no patient. The task
-  is a block on a pad.
+  is a block on a pad. The procedure engine's patient side separately carries
+  spherical tissue bodies and a linear blood-loss model
+  ([COMPLICATIONS.md](system/COMPLICATIONS.md)); that model produces a millilitre
+  count from a rate, which is not blood.
 - **It is not a surgical robot.** The instrument is a simplified model with a
   remote centre of motion. It is not the dVRK PSM and it has never touched
   hardware.
