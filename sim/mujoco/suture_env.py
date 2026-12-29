@@ -200,19 +200,29 @@ def _thread_xml(origin: tuple[float, float, float]) -> str:
 
 
 def _dynamic_tip_xml(name: str, start: np.ndarray, rgba: str) -> str:
-    """A tip body on three slide joints, driven by position servos.
+    """A tip body on three slide joints and one roll, driven by position servos.
 
     A mocap tip is infinitely stiff and massless, which is why a weld to it has
     nowhere to put the grasp force. This tip has mass and its servos are springs:
     the grasp force has a compliance path, and the tip can lag its command, so the
     remote-centre error becomes something to measure rather than a zero.
+
+    The roll joint is the drive's fourth degree of freedom. Without it the tip
+    could only translate, so a needle welded to it could be pushed and never
+    turned - 13.0 degrees swept against 42.4 on the kinematic path (d0ac617) - and
+    a needle that cannot turn cannot be rolled through a membrane.
     """
     return (
         f'\n    <body name="{name}" pos="{start[0]:.4f} {start[1]:.4f} {start[2]:.4f}">'
         f'\n      <joint name="{name}_x" type="slide" axis="1 0 0" damping="0.5"/>'
         f'\n      <joint name="{name}_y" type="slide" axis="0 1 0" damping="0.5"/>'
         f'\n      <joint name="{name}_z" type="slide" axis="0 0 1" damping="0.5"/>'
-        f'\n      <geom name="{name}_marker" type="sphere" size="0.0015" mass="0.05" contype="0" conaffinity="0" rgba="{rgba}"/>'
+        f'\n      <joint name="{name}_roll" type="hinge" axis="0 1 0" damping="1.0" armature="0.02"/>'
+        f'\n      <geom name="{name}_marker" type="sphere" size="0.0015" mass="0.02" contype="0" conaffinity="0" rgba="{rgba}"/>'
+        # The shaft is what makes the roll joint physical: a hinge on a point mass
+        # has no rotational inertia to speak of, and a stiff servo on it drove the
+        # solver to NaN (QACC at the roll degree of freedom).
+        f'\n      <geom name="{name}_shaft" type="capsule" fromto="0 -0.030 0 0 0.006 0" size="0.0015" mass="0.05" contype="0" conaffinity="0" rgba="{rgba}"/>'
         f'\n    </body>'
     )
 
@@ -448,6 +458,8 @@ def build_xml(*, thread: bool = True, tissue: bool = True, needle_centre: np.nda
             '\n    <position name="servoB_x" joint="tipB_x" kp="30000" kv="200"/>'
             '\n    <position name="servoB_y" joint="tipB_y" kp="30000" kv="200"/>'
             '\n    <position name="servoB_z" joint="tipB_z" kp="30000" kv="200"/>'
+            '\n    <position name="servoA_roll" joint="tipA_roll" kp="50" kv="4"/>'
+            '\n    <position name="servoB_roll" joint="tipB_roll" kp="50" kv="4"/>'
             '\n  </actuator>'
         )
     else:
@@ -591,6 +603,10 @@ class SutureEnv:
             # joint's zero, so the tip follows with the servo's own lag.
             self.data.ctrl[0:3] = np.asarray(self.tip_a, dtype=float) - self.tip_start_a
             self.data.ctrl[3:6] = np.asarray(self.tip_b, dtype=float) - self.tip_start_b
+            # The drive's roll, which the three slides could not carry. The joint
+            # starts at zero, so the command is the angle itself.
+            self.data.ctrl[6] = self.roll_a
+            self.data.ctrl[7] = self.roll_b
             return
         self.data.mocap_pos[self.tipA] = self.tip_a
         self.data.mocap_pos[self.tipB] = self.tip_b

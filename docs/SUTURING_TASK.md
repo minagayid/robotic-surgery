@@ -524,3 +524,48 @@ object rather than an artefact of a broken one.
 hole 6 mm from the entry: 192 elements, the same count a correct removal produces,
 `hole_present` false at a hole radius of 0.791 mm, and the check fails on position
 while the count still matches. That is the failure a vertex count is blind to.
+
+## The roll degree of freedom exists now, and the weld path still does not puncture (29 Dec 2026)
+
+d0ac617 identified the dynamic tip's missing rotation as the reason the weld path
+cannot drive a needle. This is the increment that gives it one, and the
+measurement that follows it.
+
+What changed: the dynamic tip body carries a fourth joint, a hinge about the
+instrument's axis, with its own position servo, and `_place_tips` writes the
+drive's roll to it (`ctrl[6]`, `ctrl[7]`). The tip also gained a 36 mm shaft
+capsule: a hinge on a 1.5 mm point mass has no rotational inertia worth speaking
+of, and the stiff roll servo drove the solver to NaN at that degree of freedom
+before the shaft existed.
+
+Measured on the same seeds the earlier notes use, full expert episode, dynamic
+tips:
+
+| seed | roll swept, instrument B | complete | entry error |
+|---|---|---|---|
+| 700 | 45.0 deg | yes | 41.056 mm |
+| 701 | 122.6 deg | no | not measured |
+| 705 | 122.6 deg | no | not measured |
+
+Against d0ac617's 13.0 degrees on this path, the roll now reaches the tip: 45 to
+122.6 degrees against 42.4 on the kinematic path. That is the structural fault
+cleared.
+
+What it did not fix: the weld path still does not puncture the membrane. Seed 700
+now reports a completion with a 41.056 mm entry error, which is not a completion
+and is worse than the record it replaces (700 and 705 handed over and never
+punctured; 701 reported a completion that was one, at a 264.5 mm entry error). So
+the missing rotation was necessary and not sufficient: a tip that can roll is not
+a tip that rolls the needle through tissue.
+
+Two open items this measurement leaves:
+
+- The roll servo is still numerically fragile in a full episode: MuJoCo reports a
+  NaN QACC at the roll degree of freedom around 4.3 s on this run. The handover
+  test does not reach it, which is why the suite is green. Tuning is not the fix;
+  the tip's mass distribution needs to be real, not a marker sphere plus a shaft.
+- Seeds 701 and 705 still fail handover-to-completion, unchanged from the earlier
+  record.
+
+The kinematic path is untouched by this change and its numbers stand (10 of 10,
+0.614 mm mean entry error).
