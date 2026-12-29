@@ -239,6 +239,30 @@ class ConsoleTests(unittest.TestCase):
             urllib.request.urlopen("http://127.0.0.1:8871/api/pack?procedure_id=nope", timeout=3)
         self.assertEqual(missing.exception.code, 404)
 
+    def test_the_comparison_reports_what_changes_between_two_packs(self) -> None:
+        with urllib.request.urlopen(
+                "http://127.0.0.1:8871/api/compare?procedure_id=dental_implant&against=general_lap_chole",
+                timeout=3) as response:
+            comparison = json.loads(response.read())
+        self.assertEqual(comparison["against"], "general_lap_chole")
+        fields = {change["field"]: change for change in comparison["changes"]}
+        self.assertEqual(fields["force cap (N)"]["before"], 12.0)
+        self.assertEqual(fields["force cap (N)"]["after"], 20.0)
+        self.assertEqual(fields["closes a vessel with"]["after"], "nothing in this pack")
+        self.assertIn("instrument added", fields)
+        # it reports differences only: no ranking, no verdict field anywhere
+        self.assertEqual(set(comparison), {"procedure", "against", "changes"})
+        for change in comparison["changes"]:
+            self.assertEqual(set(change), {"field", "before", "after"})
+
+    def test_a_pack_compared_with_itself_has_no_changes(self) -> None:
+        with urllib.request.urlopen(
+                "http://127.0.0.1:8871/api/compare?procedure_id=vet_ovh&against=vet_ovh",
+                timeout=3) as response:
+            comparison = json.loads(response.read())
+        self.assertEqual(comparison["changes"], [])
+        self.assertIsNone(comparison["against"])
+
     def test_unknown_route(self) -> None:
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen("http://127.0.0.1:8871/nope", timeout=2)

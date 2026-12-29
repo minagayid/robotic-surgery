@@ -34,6 +34,7 @@ class ConsoleState:
     # A stop that is waiting for the operator. Nothing resumes the case until a
     # confirmed action arrives; if nothing arrives within the timeout the case
     # stops, which is the safe default.
+    last_procedure_id: str | None = None
     pending_recovery: dict[str, Any] | None = None
     recovery_timeout_s: float = 30.0
     last_refusal: str | None = None
@@ -150,6 +151,57 @@ class ConsoleState:
             "instruments": instruments,
         }
 
+    def comparison(self, procedure_id: str, against: str | None = None) -> dict[str, Any]:
+        """What changes between two packs, on the things that change a decision.
+
+        Computed from the packs and the catalogue, never a written table: a literal
+        comparison would be a second source of truth and would drift. It reports
+        differences and nothing else - it does not rank the packs, because "this pack
+        is safer" is a clinical claim this simulation cannot support.
+        """
+        current = self.briefing(procedure_id)
+        if not against or against == procedure_id:
+            return {"procedure": current["procedure_id"], "against": None, "changes": []}
+        other = self.briefing(against)
+        changes: list[dict[str, Any]] = []
+
+        def note(field: str, before: Any, after: Any) -> None:
+            if before != after:
+                changes.append({"field": field, "before": before, "after": after})
+
+        for key, label in (
+            ("max_tip_force_n", "force cap (N)"),
+            ("max_energy_w", "energy cap (W)"),
+            ("max_rpm", "rpm cap"),
+            ("max_speed_mps", "speed cap (m/s)"),
+            ("max_blood_loss_ml", "loss cap (ml)"),
+        ):
+            note(label, other["limits"][key], current["limits"][key])
+        note("steps", other["steps"], current["steps"])
+        note("phases", len(other["phases"]), len(current["phases"]))
+        note("autonomy ceiling", other["autonomy_ceiling"], current["autonomy_ceiling"])
+        note("closes a vessel with",
+             other["hemostasis_instrument"] or "nothing in this pack",
+             current["hemostasis_instrument"] or "nothing in this pack")
+        before = {item["instrument_id"]: item for item in other["instruments"]}
+        after = {item["instrument_id"]: item for item in current["instruments"]}
+        for added in sorted(set(after) - set(before)):
+            item = after[added]
+            changes.append({
+                "field": "instrument added",
+                "before": "-",
+                "after": f"{added} ({item['max_tip_force_n']:.0f} N, "
+                         f"{item['max_energy_w']:.0f} W, {item['max_rpm']:.0f} rpm)",
+            })
+        for removed in sorted(set(before) - set(after)):
+            changes.append({"field": "instrument removed", "before": removed, "after": "-"})
+        for shared in sorted(set(before) & set(after)):
+            note(f"{shared} force limit (N)",
+                 before[shared]["max_tip_force_n"], after[shared]["max_tip_force_n"])
+            note(f"{shared} energy limit (W)",
+                 before[shared]["max_energy_w"], after[shared]["max_energy_w"])
+        return {"procedure": current["procedure_id"], "against": other["procedure_id"], "changes": changes}
+
     def decide_recovery(self, action: str) -> bool:
         """Record the operator's confirmed choice and let the case thread continue.
 
@@ -188,6 +240,7 @@ class ConsoleState:
                 operator=ConsoleOperator(state=self),
             )
             self.session = session
+            self.last_procedure_id = procedure_id
             self.last_report = None
             self.error = None
             self.pending_recovery = None
@@ -301,6 +354,7 @@ pre{max-height:220px;overflow:auto;margin:0;font-size:12px;color:var(--dim)}
   </section>
   <section class="panel" id="briefing_panel" style="grid-column:1/3">
     <h2>Case briefing &middot; what this pack expects</h2><div id="briefing"></div>
+    <h2 style="margin-top:12px">Changes against the last run</h2><div id="compare"></div>
     <h2 style="margin-top:12px">Last run</h2><div id="last_run"></div>
   </section>
   <section class="panel">
@@ -458,13 +512,33 @@ function renderBriefing(b){
     (i.max_uses||1) + ((i.max_uses||1)>1? ' uses':' use'))).join('');
   el('briefing').innerHTML = rows + '<div style="margin-top:8px"></div>' + inst;
 }
+function renderCompare(c){
+  if(!c) return;
+  if(!c.against){
+    el('compare').innerHTML = '<span class="dim">no previous run to compare against</span>';
+    return;
+  }
+  if(!(c.changes||[]).length){
+    el('compare').innerHTML = '<span class="dim">no difference against '+c.against+' on the caps, instruments or steps</span>';
+    return;
+  }
+  el('compare').innerHTML = '<div class="dim" style="margin-bottom:4px">against '+c.against+'</div>' +
+    c.changes.map(ch => row(ch.field, String(ch.before)+' \u2192 '+String(ch.after))).join('');
+}
+async function loadCompare(id){
+  try{ const c = await (await fetch('/api/compare?procedure_id='+encodeURIComponent(id))).json(); renderCompare(c);}catch(e){}
+}
 async function loadBriefing(id){ try{ const b = await (await fetch('/api/pack?procedure_id='+encodeURIComponent(id))).json(); renderBriefing(b);}catch(e){} }
 async function tick(){ try{ const s = await (await fetch('/api/state')).json(); state.snapshot=s; render(s);}catch(e){} }
 el('run').onclick = async () => { await fetch('/api/run', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({procedure_id: el('procedure').value})}); tick(); };
 el('estop').onclick = async () => { await fetch('/api/estop', {method:'POST'}); tick(); };
 window.confirmAction = async (action) => { await fetch('/api/recover', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({action})}); tick(); };
-el('procedure').addEventListener('change', (e) => loadBriefing(e.target.value));
-loadProcedures().then(() => { loadBriefing(el('procedure').value); tick(); }); setInterval(tick, 700);
+el('procedure').addEventListener('change', (e) => { loadBriefing(e.target.value); loadCompare(e.target.value); });
+loadProcedures().then(() => {
+  const wanted = new URLSearchParams(location.search).get('procedure');
+  if (wanted && [...el('procedure').options].some(o => o.value === wanted)) el('procedure').value = wanted;
+  loadBriefing(el('procedure').value); loadCompare(el('procedure').value); tick();
+}); setInterval(tick, 700);
 </script></body></html>
 """
 
@@ -510,6 +584,17 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             procedure_id = (query.get("procedure_id") or ["general_lap_chole"])[0]
             try:
                 body = json.dumps(self.state.briefing(procedure_id)).encode("utf-8")
+            except KeyError:
+                self._send(404, b'{"error":"unknown procedure"}')
+                return
+            self._send(200, body)
+            return
+        if parsed.path == "/api/compare":
+            query = parse_qs(parsed.query)
+            procedure_id = (query.get("procedure_id") or ["general_lap_chole"])[0]
+            against = (query.get("against") or [self.state.last_procedure_id or ""])[0] or None
+            try:
+                body = json.dumps(self.state.comparison(procedure_id, against)).encode("utf-8")
             except KeyError:
                 self._send(404, b'{"error":"unknown procedure"}')
                 return
