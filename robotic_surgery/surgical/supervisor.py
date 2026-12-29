@@ -379,14 +379,18 @@ class SurgicalSupervisor:
         # against a 12.00 N cap before it stops. So estimate the local stiffness from
         # the last step (rise in force over distance moved while loading), project the
         # force at the commanded tip, and refuse the step before it gets there.
+        # Two forward-kinematics calls per command, not four: the tip at the state and
+        # the tip at the commanded joints are each computed once and reused by the
+        # force projection, the speed check and the effective tip.
         tip_now = self.model.tip_position(state.joints)
+        target_tip = self.model.tip_position(command.target_joints)
         if self._last_load is not None and state.force_n > 0.0:
             last_tip, last_force = self._last_load
             moved = distance(tip_now, last_tip)
             rise = state.force_n - last_force
             if moved > 1e-6 and rise > 0.0:
                 stiffness_n_per_m = rise / moved
-                remaining = distance(self.model.tip_position(command.target_joints), tip_now)
+                remaining = distance(target_tip, tip_now)
                 projected = state.force_n + stiffness_n_per_m * remaining
                 if projected > self.limits.max_tip_force_n:
                     reasons.append("projected_force_above_limit")
@@ -410,12 +414,12 @@ class SurgicalSupervisor:
             speed = abs(command.target_joints[index] - state.joints[index]) / command.duration_s
             if speed > joint.max_velocity * 1.001:
                 reasons.append(f"joint_speed_limit:{joint.name}")
-        tip_speed = distance(self.model.tip_position(command.target_joints), self.model.tip_position(state.joints)) / command.duration_s
+        tip_speed = distance(target_tip, tip_now) / command.duration_s
         if tip_speed > self.limits.max_speed_mps * 1.001:
             reasons.append("tip_speed_limit")
 
         effective_joints = tuple(command.target_joints)
-        effective_tip = self.model.tip_position(effective_joints)
+        effective_tip = target_tip
         if not reasons and self.fixtures.fixtures:
             projected, violations = self.fixtures.project(effective_tip, self.model.tip_position(state.joints))
             if violations:

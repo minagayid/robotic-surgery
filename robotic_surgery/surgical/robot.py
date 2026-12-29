@@ -69,6 +69,12 @@ class RobotModel:
     base: Transform = field(default_factory=Transform)
     home: tuple[float, ...] = ()
     nominal_axis: Vec3 = (1.0, 0.0, 0.0)
+    # Forward kinematics for the last few joint vectors. One command asks for the
+    # tip at the state and at the commanded joints several times over - the patient
+    # side, the supervisor, the envelope check - and the answer is a pure function
+    # of the joints, so it is computed once per joint vector and reused. Transforms
+    # are frozen, so a cached value cannot be mutated by a caller.
+    _tip_cache: dict[tuple[float, ...], Transform] = field(default_factory=dict, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.arm_chain.dof != 6:
@@ -99,7 +105,14 @@ class RobotModel:
         return SerialChain([*self.arm_chain.joints, self.jaw_joint])
 
     def tip(self, joints: Sequence[float]) -> Transform:
-        return self.base.compose(self.full_chain().forward(tuple(float(v) for v in joints)))
+        key = tuple(float(value) for value in joints)
+        cached = self._tip_cache.get(key)
+        if cached is None:
+            cached = self.base.compose(self.full_chain().forward(key))
+            if len(self._tip_cache) >= 128:
+                self._tip_cache.clear()
+            self._tip_cache[key] = cached
+        return cached
 
     def arm_tip(self, joints: Sequence[float]) -> Transform:
         return self.base.compose(self.arm_chain.forward(self.arm(joints)))
