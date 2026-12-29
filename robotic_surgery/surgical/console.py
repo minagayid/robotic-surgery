@@ -412,7 +412,7 @@ pre{max-height:220px;overflow:auto;margin:0;font-size:12px;color:var(--dim)}
     <h2>Case record</h2><div id="record_detail"></div>
   </section>
   <section class="panel" style="grid-column:1/3">
-    <h2>Event stream</h2><pre id="events"></pre>
+    <h2>Event stream <button id="eventview" style="float:right;font-size:11px;padding:2px 9px">raw</button></h2><pre id="events"></pre>
   </section>
 </main>
 <script>
@@ -539,7 +539,12 @@ function render(s){
   el('record_detail').innerHTML = (stopRows || '<span class="dim">no stop on this case</span>') + actRows + refuseRows;
   const inst = s.instruments||{field:{}};
   el('instruments').innerHTML = Object.values(inst.field||{}).map(i=>row(i.instrument_id, `${i.uses}/${i.uses+i.remaining_uses} uses`)).join('') || '<span class="dim">none on field</span>';
-  el('events').textContent = (s.events||[]).slice(-14).map(e=>`${String(e.time_ns||0).padStart(12)} ${e.type} ${e.step_id||e.phase_id||''}`).join('\\n');
+  const events = s.events||[];
+  if (eventView === 'raw') {
+    el('events').textContent = events.slice(-40).map(fmtEvent).join(String.fromCharCode(10));
+  } else {
+    el('events').innerHTML = renderEventGroups(events);
+  }
   draw(s);
 }
 function renderBriefing(b){
@@ -579,9 +584,48 @@ async function loadCompare(id){
   try{ const c = await (await fetch('/api/compare?procedure_id='+encodeURIComponent(id))).json(); renderCompare(c);}catch(e){}
 }
 async function loadBriefing(id){ try{ const b = await (await fetch('/api/pack?procedure_id='+encodeURIComponent(id))).json(); renderBriefing(b);}catch(e){} }
+const EVENT_GROUPS = {
+  stop: {label: 'stopped and refused', colour: '#ff5c5c', types: [
+    'command_rejected', 'case_interrupted', 'recovery_refused', 'recovery_not_offered',
+    'procedure_aborted', 'bleeding_uncontrolled', 'emergency_stop']},
+  resume: {label: 'resumed and controlled', colour: '#ffc857', types: [
+    'recovery_confirmed', 'case_resumed', 'bleeding_controlled']},
+  instrument: {label: 'instruments', colour: '#dde5f0', types: [
+    'instrument_loaded', 'instrument_ledger']},
+  routine: {label: 'phases and steps', colour: '#8b97a8', types: [
+    'procedure_started', 'procedure_completed', 'phase_started', 'phase_completed',
+    'step_started', 'step_completed', 'check', 'checkpoint_confirmed', 'motion_completed',
+    'fixture_clamp', 'procedure_note']},
+};
+const GROUP_ORDER = ['stop', 'resume', 'instrument', 'routine', 'other'];
+function groupOf(type){
+  for (const key of Object.keys(EVENT_GROUPS)) {
+    if (EVENT_GROUPS[key].types.indexOf(type) >= 0) return key;
+  }
+  return 'other';   // never dropped: an unrecognised event is still shown
+}
+function fmtEvent(e){
+  return `${String(e.time_ns||0).padStart(12)} ${e.type} ${e.step_id||e.phase_id||''}`;
+}
+function renderEventGroups(events){
+  const buckets = {};
+  GROUP_ORDER.forEach(key => { buckets[key] = []; });
+  events.forEach(e => { buckets[groupOf(e.type)].push(e); });
+  return GROUP_ORDER.map(key => {
+    const items = buckets[key];
+    if (!items.length) return '';
+    const meta = EVENT_GROUPS[key] || {label: 'unrecognised event types (shown, not dropped)', colour: '#ffc857'};
+    const head = `<div style="color:${meta.colour};margin-top:8px">${meta.label} \u00b7 ${items.length}</div>`;
+    const rows = items.slice(-6).map(e => `<div style="color:${meta.colour};opacity:${key==='routine'?0.75:1}">` +
+      `${fmtEvent(e)}</div>`).join('');
+    return head + rows;
+  }).join('') || '<span class="dim">no events yet</span>';
+}
+let eventView = 'grouped';
 async function tick(){ try{ const s = await (await fetch('/api/state')).json(); state.snapshot=s; render(s);}catch(e){} }
 el('run').onclick = async () => { await fetch('/api/run', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({procedure_id: el('procedure').value})}); tick(); };
 el('estop').onclick = async () => { await fetch('/api/estop', {method:'POST'}); tick(); };
+el('eventview').onclick = () => { eventView = (eventView === 'grouped') ? 'raw' : 'grouped'; el('eventview').textContent = (eventView === 'grouped') ? 'raw' : 'grouped'; tick(); };
 window.confirmAction = async (action) => { await fetch('/api/recover', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({action})}); tick(); };
 el('procedure').addEventListener('change', (e) => { loadBriefing(e.target.value); loadCompare(e.target.value); });
 loadProcedures().then(() => {

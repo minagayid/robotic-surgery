@@ -49,6 +49,16 @@ class ConsoleTests(unittest.TestCase):
         estop = urllib.request.Request("http://127.0.0.1:8871/api/estop", data=b"", method="POST")
         self.assertEqual(urllib.request.urlopen(estop, timeout=2).status, 200)
 
+    def test_the_event_stream_is_grouped_and_keeps_the_raw_view(self) -> None:
+        page = urllib.request.urlopen("http://127.0.0.1:8871/", timeout=2).read().decode("utf-8")
+        # the groups are computed in the page from the events, and an event type
+        # that matches none of them is shown rather than dropped
+        for marker in ("stopped and refused", "resumed and controlled", "instruments",
+                       "phases and steps", "unrecognised event types"):
+            self.assertIn(marker, page)
+        self.assertIn('id="eventview"', page)
+        self.assertIn("return 'other';", page)
+
     def test_the_page_shows_bleeding_and_the_case_record(self) -> None:
         page = urllib.request.urlopen("http://127.0.0.1:8871/", timeout=2).read().decode("utf-8")
         self.assertIn("Bleeding", page)
