@@ -174,12 +174,32 @@ limit of an explicit integrator. Softening it enough to be stable makes the gras
 too weak to carry the needle. A higher rate helps less than it costs, because the
 tip is itself held by servos that react to the same wrench.
 
-So the grasp still needs the equality constraint, and the obstacle is that
-MuJoCo's weld relpose does not behave as its documentation reads when written at
-runtime. The evidence is a two-body experiment: a weld between a mocap body and a
-free body, with `eq_data[0][0:3] = [0.05, 0, 0]` written after the model loads,
-leaves the free body 0.95 m away rather than 50 mm. Until that is understood, any
-"force-transmitting grasp" claim would rest on a number I cannot reproduce.
+So the grasp still needs the equality constraint, and this page used to say the
+obstacle was that MuJoCo's weld relpose does not behave as its documentation reads
+when written at runtime. **That was wrong, and it is corrected here on 2026-12-29.**
+
+The evidence was a two-body experiment: a weld between a mocap body and a free
+body, with `eq_data[0][0:3] = [0.05, 0, 0]` written after the model loads, which
+left the free body 0.95 m away rather than 50 mm. It left it 0.95 m away because
+`eq_data[0:3]` is not the weld's relative position. The relative position lives at
+`eq_data[3:6]` and the quaternion at `eq_data[6:10]`, in `w x y z` order - which
+is where MuJoCo's own XML compiler puts a `relpose`, read straight out of the
+compiled model. Written into those slots at runtime the weld does exactly what it
+says: a 1.2 g body 1.0 m from the tool settles at 0.0500 m from it, and when the
+tool is rotated 90 degrees about z and lifted 10 mm the body follows the rotation,
+ending 50 mm along the tool's rotated x axis. Writing 0.05 into `[0:3]` instead
+reproduces the 0.95 m exactly, because the anchor moves and the relative pose does
+not. `tests/surgical/test_weld_contract.py` asserts all four of those facts, so a
+MuJoCo upgrade that changes the layout fails a test rather than quietly
+invalidating the grasp.
+
+What that leaves is a fault in this project rather than in the engine. The grasp
+wrote the quaternion as `x y z w` into `[6:10]`, where MuJoCo reads `w x y z`; that
+is fixed. With the order fixed the weld path still does not do the task: seeds 700
+and 701 hand the needle over and never puncture it, and 705 reports a completion
+with a 238 mm entry error. So the next attempt starts from a working constraint
+and a wrong relative pose, not from a broken engine, and the numbers to beat are
+the kinematic path's 0.614 mm entry error at 10 of 10.
 
 ## The force-transmitting grasp: tried, and it did not hold
 

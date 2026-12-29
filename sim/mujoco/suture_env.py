@@ -812,7 +812,7 @@ class SutureEnv:
                 # half the quaternion and the constraint then does nothing useful.
                 self.model.eq_data[equality][3:6] = tip_mat.T @ (needle_pos - tip_pos)
                 w, x, y, z = _matrix_to_quat(tip_mat.T @ needle_mat)
-                self.model.eq_data[equality][6:10] = [x, y, z, w]
+                self.model.eq_data[equality][6:10] = [w, x, y, z]
                 # Two rigid welds on one needle over-constrain it, so a handover is
                 # a transfer: the new weld takes over and the old one lets go in the
                 # same step. A real simultaneous grasp is compliant enough not to
