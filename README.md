@@ -63,7 +63,8 @@ learning pipeline uses NumPy and PyYAML.
 
 ```powershell
 python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
+python -m pip install -e ".[dev]"
+python -m pytest -ra
 python -m robotic_surgery demo --json
 python -m robotic_surgery five-heart-demo --json
 python -m robotic_surgery benchmark --iterations 1000
@@ -71,6 +72,16 @@ python -m robotic_surgery mechanics-demo --force-n 0 10 --json
 python -m robotic_surgery learning sources
 python -m robotic_surgery learning run --limit 2
 ```
+
+Use `pytest`, not `unittest discover`. Part of the suite is written as plain
+functions and as classes that do not subclass `TestCase`, and `unittest` does not
+collect those: `unittest discover` reports 280 tests where `pytest` reports 345.
+
+Every push runs the same suite in GitHub Actions (`.github/workflows/tests.yml`),
+which prints how many tests ran, how many were skipped, and how many are expected
+failures, writes that to the run's summary page, and uploads the raw output as an
+artefact on the commit. Green there means every test that ran passed; skipped and
+expected-failure tests are counted separately and are not passes.
 
 The data/learning pipeline can also be started from Python via
 `robotic_surgery.learning_pipeline.Pipeline`. The default source adapters return
