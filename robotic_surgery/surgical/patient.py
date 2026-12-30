@@ -13,11 +13,18 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Iterable, Sequence
+from typing import Callable, Iterable, Sequence
 
 from .linalg import Vec3, distance, sub
 from .robot import RobotModel
 from .supervisor import CommandDecision, SystemState
+
+# The longest travel a single drive step may cover before the patient side splits
+# it into sub-steps for the force-rate guard. The overshoot a guard can still miss
+# is one sub-step's worth of loading, so this is the resolution of the guarantee:
+# at 25 um a 100 kN/m structure can load at most 2.5 N inside one sub-step.
+SUBSTEP_TRAVEL_M = 25e-6
+MAX_SUBSTEPS = 32
 
 
 @dataclass(frozen=True)
@@ -185,12 +192,45 @@ class SimulatedPatientSide:
         )
 
     # --------------------------------------------------------------- command
-    def execute(self, decision: CommandDecision, *, duration_s: float, energy_w: float = 0.0, rpm: float = 0.0) -> ExecutionRecord:
+    def execute(
+        self,
+        decision: CommandDecision,
+        *,
+        duration_s: float,
+        energy_w: float = 0.0,
+        rpm: float = 0.0,
+        guard: Callable[[float, float, float], str | None] | None = None,
+    ) -> ExecutionRecord:
         if not decision.allowed:
             record = ExecutionRecord(decision.sequence, self.joints, self.tip(), self.contact_force(), 0.0, 0.0, decision.status, decision.reasons)
             self.history.append(record)
             return record
-        self.joints = tuple(decision.effective_joints)
+        start = self.joints
+        target = tuple(decision.effective_joints)
+        travel = distance(self.model.tip_position(start), self.model.tip_position(target))
+        # A command is one discrete jump of the drives, but tissue does not load in
+        # discrete jumps. Splitting a long step into sub-steps lets a guard see the
+        # force rise *inside* the step and stop the drives there, instead of only
+        # being able to refuse the next command once the step has already landed.
+        substeps = 1 if travel <= SUBSTEP_TRAVEL_M else min(MAX_SUBSTEPS, int(math.ceil(travel / SUBSTEP_TRAVEL_M)))
+        stopped_reason: str | None = None
+        if substeps > 1 and guard is not None:
+            force_before = self.contact_force()
+            start_tip = self.model.tip_position(start)
+            target_tip = self.model.tip_position(target)
+            for index in range(1, substeps + 1):
+                fraction = index / substeps
+                self.joints = tuple(a + (b - a) * fraction for a, b in zip(start, target))
+                now_tip = self.model.tip_position(self.joints)
+                force_now = self.contact_force()
+                remaining = distance(now_tip, target_tip)
+                reason = guard(force_before, force_now, distance(start_tip, now_tip) / index, remaining)
+                if reason is not None:
+                    stopped_reason = reason
+                    break
+                force_before = force_now
+        if stopped_reason is None:
+            self.joints = target
         self.time_ns += max(1, int(duration_s * 1_000_000_000))
         self.heartbeat_seq += 1
         # Volume lost while the tip sits in this position for this long. The rate is
@@ -206,8 +246,8 @@ class SimulatedPatientSide:
             self.contact_force(),
             delivered,
             rpm,
-            decision.status,
-            decision.reasons,
+            "stopped" if stopped_reason is not None else decision.status,
+            (stopped_reason,) if stopped_reason is not None else decision.reasons,
         )
         self.history.append(record)
         return record

@@ -108,3 +108,48 @@ class PatientTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SubStepGuardTests(unittest.TestCase):
+    """A guard sees the force inside a step, and the drives stop where it says."""
+
+    def setUp(self) -> None:
+        self.model = general_surgery_robot()
+        self.patient = SimulatedPatientSide(
+            model=self.model,
+            bodies=(),
+            joints=self.model.home,
+            instrument_id="grasper_maryland_5",
+        )
+
+    def test_a_guard_stops_the_step_short_of_the_target(self) -> None:
+        target = list(self.model.home)
+        target[2] += 0.002
+        decision = CommandDecision("approved", (), 1, 0, tuple(target), None)
+        seen: list[tuple[float, float]] = []
+
+        def guard(force_before: float, force_now: float, substep_travel_m: float, remaining_m: float) -> str | None:
+            seen.append((force_now, remaining_m))
+            return "force_rate_above_limit" if remaining_m < 0.001 else None
+
+        record = self.patient.execute(decision, duration_s=0.01, guard=guard)
+        self.assertEqual(record.status, "stopped")
+        self.assertEqual(record.reasons, ("force_rate_above_limit",))
+        self.assertGreater(len(seen), 1)
+        # Stopped inside the motion: the tip is short of the commanded target.
+        self.assertNotAlmostEqual(self.patient.joints[2], target[2], places=9)
+
+    def test_a_short_step_is_not_split_and_moves_fully(self) -> None:
+        target = list(self.model.home)
+        target[2] += 0.00001
+        decision = CommandDecision("approved", (), 1, 0, tuple(target), None)
+        calls: list[int] = []
+
+        def guard(force_before: float, force_now: float, substep_travel_m: float, remaining_m: float) -> str | None:
+            calls.append(1)
+            return "force_rate_above_limit"
+
+        record = self.patient.execute(decision, duration_s=0.01, guard=guard)
+        self.assertEqual(calls, [])
+        self.assertEqual(record.status, "approved")
+        self.assertAlmostEqual(self.patient.joints[2], target[2], places=12)

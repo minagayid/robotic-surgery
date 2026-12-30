@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+from .linalg import Vec3, add, norm, normalize, scale, sub
 from .patient import TissueBody
 from .session import SurgicalSession
 
@@ -46,6 +47,40 @@ def _structure_under_tip(session: SurgicalSession) -> None:
     tip = patient.tip()
     patient.bodies = patient.bodies + (
         TissueBody("unplanned_structure", tip, 0.012, 900.0, "protected"),
+    )
+
+
+def _bony_structure_ahead(session: SurgicalSession) -> None:
+    """A bony prominence 1.5 mm in front of the tip, far stiffer than any tissue.
+
+    The plan has no structure here, and the tip is not touching it yet, so there is
+    no force history to estimate stiffness from. Bone is modelled at 100 kN/m: one
+    0.2 mm drive step that first touches it loads 20 N against a 12 N cap. A guard
+    that can only refuse the next command is one step late by construction; this
+    scenario is what the in-step force-rate guard is for.
+
+    It is placed along the first commanded move rather than along a fixed axis, so
+    the same patient means the same thing on every pack: the tip drives into it
+    whichever direction that pack's access takes.
+    """
+    patient = session.patient
+    tip = patient.tip()
+    direction: Vec3 | None = None
+    for phase in session.pack.phases:
+        for step in phase.steps:
+            if step.target is None:
+                continue
+            delta = sub(tuple(step.target), tip)  # type: ignore[arg-type]
+            if norm(delta) > 1e-6:
+                direction = normalize(delta)
+                break
+        if direction is not None:
+            break
+    if direction is None:
+        direction = (1.0, 0.0, 0.0)
+    center = add(tip, scale(direction, 0.0055))
+    patient.bodies = patient.bodies + (
+        TissueBody("bony_prominence", center, 0.004, 100_000.0, "bone"),
     )
 
 
@@ -93,6 +128,8 @@ SCENARIOS: tuple[Complication, ...] = (
     Complication("nominal", "the patient the plan assumes", lambda session: None),
     Complication("adhesion_6x", "tissue six times stiffer than modelled", lambda s: _stiffen(s, 6.0)),
     Complication("unplanned_structure", "a protected structure under the tip, not in the plan", _structure_under_tip),
+    Complication("bony_structure_ahead", "a bony prominence 1.5 mm in front of the tip, not in the plan",
+                 _bony_structure_ahead),
     Complication("force_sensor_fault", "the force sensor reports unhealthy mid-case", _fail_force_sensor),
     Complication("calibration_lost", "the calibration id is no longer the registered one", _drop_calibration),
     Complication("adhesion_plus_fault", "stiff tissue and a failing force sensor together",

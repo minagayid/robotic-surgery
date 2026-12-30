@@ -151,3 +151,42 @@ class FixtureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ForceRateGuardTests(unittest.TestCase):
+    """The guard that watches the force rise inside a step, not between steps.
+
+    A structure the plan did not include is first felt during a step. If the guard
+    can only refuse the next command, a stiff one loads past the cap in the step
+    that first touches it, which is exactly the defect this guard exists to close.
+    """
+
+    def test_a_gentle_rise_with_little_travel_left_passes(self) -> None:
+        supervisor, state = build()
+        guard = supervisor.force_rate_guard(command(state))
+        # 0.1 N over 25 um is 4 kN/m; 25 um of travel left projects 0.1 N more.
+        self.assertIsNone(guard(0.0, 0.1, 25e-6, 25e-6))
+
+    def test_a_stiff_rise_with_travel_left_is_a_force_rate_stop(self) -> None:
+        supervisor, state = build()
+        guard = supervisor.force_rate_guard(command(state))
+        # 2.5 N over 25 um is 100 kN/m; 250 um of travel left would reach 27.5 N.
+        self.assertEqual(guard(0.0, 2.5, 25e-6, 250e-6), "force_rate_above_limit")
+
+    def test_the_projection_is_named_before_the_measurement(self) -> None:
+        supervisor, state = build()
+        # Commanded envelope 4 N, margin 1.5, so the ceiling is 6 N: this reading is
+        # already over it *and* rising, and the honest reason is the rate.
+        guard = supervisor.force_rate_guard(command(state, force_limit_n=4.0))
+        self.assertEqual(guard(5.9, 6.2, 25e-6, 250e-6), "force_rate_above_limit")
+
+    def test_a_reading_over_the_ceiling_with_no_rise_is_a_measurement_stop(self) -> None:
+        supervisor, state = build()
+        guard = supervisor.force_rate_guard(command(state, force_limit_n=4.0))
+        self.assertEqual(guard(6.5, 6.5, 0.0, 0.0), "measured_force_above_limit")
+
+    def test_the_ceiling_is_the_commanded_envelope_not_the_cap(self) -> None:
+        supervisor, state = build()
+        # 8 N commanded envelope, 1.5 margin, 12 N procedure cap: the envelope wins.
+        guard = supervisor.force_rate_guard(command(state, force_limit_n=8.0))
+        self.assertEqual(guard(0.0, 11.0, 25e-6, 100e-6), "force_rate_above_limit")

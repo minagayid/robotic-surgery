@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Iterable, Mapping
+from typing import Callable, Iterable, Mapping
 
 from .fixtures import FixtureSet, FixtureViolation
 from .instruments import InstrumentManager
@@ -296,6 +296,38 @@ class SurgicalSupervisor:
     @property
     def decisions(self) -> tuple[CommandDecision, ...]:
         return tuple(self._decisions)
+
+    # ------------------------------------------------------- force-rate guard
+    def force_rate_guard(self, command: Command) -> Callable[[float, float, float], str | None]:
+        """Watch the force rise inside one commanded step, not only between steps.
+
+        The between-step projection can only use the stiffness of the step that has
+        already landed. A structure the plan did not include is first felt *during*
+        a step, and a stiff one can load past the cap in that single step: at
+        100 kN/m a 0.26 mm step is 26 N against a 12 N cap. The patient side splits a
+        long step into sub-steps and asks this guard after each one, so the drives
+        stop inside the step, at the first sub-step whose projected force would
+        cross the ceiling. The reason is `force_rate_above_limit`: the force is
+        rising faster, per metre of travel, than the commanded envelope allows the
+        rest of the step to reach.
+        """
+        ceiling = min(self.limits.max_tip_force_n, command.force_limit_n * FORCE_MARGIN)
+
+        def guard(force_before: float, force_now: float, substep_travel_m: float, remaining_m: float) -> str | None:
+            # Projection first: when the force has just started to climb, the reason
+            # the drives stop is the rate, not a reading that is already over the
+            # ceiling. Naming it the other way round would blame the measurement for
+            # something the guard caught in time.
+            rise = force_now - force_before
+            if substep_travel_m > 1e-9 and rise > 0.0:
+                stiffness_n_per_m = rise / substep_travel_m
+                if force_now + stiffness_n_per_m * remaining_m > ceiling:
+                    return "force_rate_above_limit"
+            if force_now > ceiling:
+                return "measured_force_above_limit"
+            return None
+
+        return guard
 
     # ------------------------------------------------------------- decision
     def authorize(self, command: Command, state: SystemState, *, now_ns: int) -> CommandDecision:

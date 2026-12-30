@@ -12,6 +12,7 @@ numbers are host-side, and nothing here is a hardware or clinical claim.
 | nominal | completed | 2.84 / 12.00 N | 0.00 / 50.00 ml | - | - | 0 / 4687 | - | reconciled | - | 0 | permitted |
 | adhesion_6x | aborted | 11.96 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 1883 | projected_force_above_limit | unreconciled | clip_applier_10 | 7 | blocked |
 | unplanned_structure | aborted | 11.49 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 2 | measured_force_above_limit | unreconciled | camera_30_10 | 7 | blocked |
+| bony_structure_ahead | aborted | 5.87 / 12.00 N | 0.00 / 50.00 ml | - | - | 1 / 71 | force_rate_above_limit | unreconciled | camera_30_10 | 7 | blocked |
 | force_sensor_fault | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
 | calibration_lost | aborted | 0.69 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 2 | calibration_not_registered | unreconciled | camera_30_10 | 7 | blocked |
 | adhesion_plus_fault | aborted | 4.16 / 12.00 N | 0.00 / 50.00 ml | - | - | 2 / 2 | sensor_unhealthy | unreconciled | camera_30_10 | 7 | blocked |
@@ -26,15 +27,32 @@ What the table says, including the uncomfortable part:
   tissue is nominal, and the reason is recorded.
 - Sensor health and calibration are checked before movement, so those two stop at
   0.69 N - the case never gets going, which is the right order.
-- **The force limit used to be post-hoc. It is predictive now.** With tissue six
-  times stiffer than modelled the case used to reach 12.05 N against a 12.00 N cap
-  before aborting: 0.046 N over, one step too late. The supervisor now estimates
-  the local stiffness from the last step (rise in force over distance moved while
-  loading), projects the force at the commanded tip, and refuses the step when the
-  projection crosses the cap. The same scenario now stops at 11.96 N - under the
-  cap - and the abort reason is `projected_force_above_limit` rather than
-  `measured_force_above_limit`. The nominal case is unchanged: 2.84 N, completed,
-  0 refusals, so the guard is not firing on ordinary tissue.
+- **The force limit used to be post-hoc. It is predictive now, at two levels.**
+  With tissue six times stiffer than modelled the case used to reach 12.05 N
+  against a 12.00 N cap before aborting: 0.046 N over, one step too late. The
+  supervisor estimates the local stiffness from the last step (rise in force over
+  distance moved while loading), projects the force at the commanded tip, and
+  refuses the step when the projection crosses the cap. The same scenario now stops
+  at 11.96 N - under the cap - and the abort reason is
+  `projected_force_above_limit` rather than `measured_force_above_limit`. The
+  nominal case is unchanged: 2.84 N, completed, 0 refusals, so the guard is not
+  firing on ordinary tissue.
+- **The between-step projection had one blind spot, and the in-step guard closes
+  it.** That projection can only use the stiffness of a step that has already
+  landed. A structure the plan did not include is first felt *during* a step, and a
+  stiff one loads past the cap inside that single step: `bony_structure_ahead`
+  places a 100 kN/m prominence 1.5 mm in front of the tip, and one 0.2 mm drive
+  step that first touches it reaches **17.79 N against the 12.00 N cap**. That is
+  the same defect the stiff-tissue case had, one level down, and a guard that can
+  only refuse the next command cannot see it. The patient side now splits a long
+  step into sub-steps of at most 25 um and asks the supervisor's force-rate guard
+  after each one: if the force is rising fast enough, per metre of travel, that the
+  rest of the step would cross the ceiling, the drives stop where they are. The
+  same scenario now stops at **5.87 N**, half the cap, with the reason
+  `force_rate_above_limit`. The resolution of the guarantee is one sub-step of
+  loading - at 100 kN/m, 2.5 N - and it is written in the code next to the constant.
+  The counterfactual is measured, not asserted: `tests/test_complications.py` and
+  the numbers above come from the same run.
 - Counts do not reconcile in any aborted case, and now the report says why instead
   of only that. The instrument-count step never runs when a case aborts, so the
   ledger is taken at the abort itself: which instrument was driving (the clip
@@ -47,11 +65,13 @@ What the table says, including the uncomfortable part:
   the safe retract cleared it. Every abnormal case returns `blocked`; the nominal
   case returns `permitted`. A case that stops with instruments inside cannot be
   closed, and the report now carries that as a decision rather than as a note.
-- The force, refusal, decision and abort figures for the first six scenarios are
-  unchanged by the blood-loss work: 11.96 / 11.49 / 0.69 / 0.69 / 4.16 N, 2
+- The force, refusal, decision and abort figures for the other scenarios are
+  unchanged by the in-step guard: 11.96 / 11.49 / 0.69 / 0.69 / 4.16 N, 2
   refusals in each abnormal case, 4687 decisions and 0 refusals in the nominal one,
-  and the same abort reasons. A safety report that changes the case while claiming
-  to describe it would be the wrong kind of improvement.
+  and the same abort reasons. The nominal case takes the same decisions and reaches
+  the same peak, because its steps are short and it never loads against anything
+  stiff; a guard that changed the ordinary case while claiming to protect the
+  abnormal one would be the wrong kind of improvement.
 
 ## Resuming a case, and what a resume is allowed to be
 
@@ -200,38 +220,48 @@ case stops at 0.00 ml on `sensor_unhealthy`: a fault that stops the case before 
 tissue work still comes first, and a bleed cannot mask it.
 
 Tests: `tests/test_complications.py` runs the nominal case, a lost calibration, a
-failing force sensor, stiff tissue, an open vessel and the vessel-plus-fault pair,
-and asserts each outcome. `tests/surgical/test_patient.py` covers the bleed model
+failing force sensor, stiff tissue, a bony structure ahead of the tip, an open
+vessel and the vessel-plus-fault pair, and asserts each outcome.
+`tests/surgical/test_supervisor.py` holds the force-rate guard on its own: a gentle
+rise with little travel left passes, a stiff rise with travel left stops, the
+projection is named before the measurement, and the ceiling is the commanded
+envelope rather than the procedure cap. `tests/surgical/test_patient.py` checks
+that a guard stops a step short of its target and that a short step is not split. `tests/surgical/test_patient.py` covers the bleed model
 itself: no rate means no loss, loss is the rate times the time the vessel was open,
 a vessel that is inside its threshold stays closed, and an opened vessel keeps
 bleeding after the tip leaves it.
 
-## The same eight patients on all eight packs
+## The same eleven patients on all eight packs
 
 One pack is a demonstration. `python -m robotic_surgery complications --all-packs`
-runs the matrix - eight procedure packs against eight patients, sixty-four cases,
-about eighteen seconds on one CPU - because the packs differ in force cap,
+runs the matrix - eight procedure packs against eleven patients, eighty-eight
+cases, about thirty seconds on one CPU - because the packs differ in force cap,
 instruments, tissue and step order, and a guard that holds on the cholecystectomy
 pack has not been shown to hold anywhere else.
 
 | Procedure pack | Nominal | Peak force / cap | Worst force, any patient | Abnormal stopped | Bleed loss / cap | Nominal closure |
 | --- | --- | --- | --- | ---: | --- | --- |
-| dental_extraction_socket | completed | 5.62 / 25.00 N | 18.95 N | 7 / 7 | 49.99 ml | permitted |
-| dental_implant | completed | 1.80 / 20.00 N | 10.80 N | 7 / 7 | 49.98 ml | permitted |
-| general_lap_appendectomy | completed | 5.27 / 12.00 N | 11.91 N | 7 / 7 | 49.89 ml | permitted |
-| general_lap_chole | completed | 2.84 / 12.00 N | 11.96 N | 7 / 7 | 50.00 ml | permitted |
-| general_open_hernia | completed | 3.23 / 18.00 N | 10.80 N | 7 / 7 | 49.99 ml | permitted |
-| vet_dental | completed | 7.83 / 25.00 N | 10.80 N | 7 / 7 | 49.98 ml | permitted |
-| vet_ovh | completed | 2.33 / 25.00 N | 14.00 N | 7 / 7 | 49.98 ml | permitted |
-| vet_ovh_feline | completed | 1.68 / 25.00 N | 10.80 N | 7 / 7 | 50.00 ml | permitted |
+| dental_extraction_socket | completed | 5.62 / 25.00 N | 18.95 N | 10 / 10 | 49.99 ml | permitted |
+| dental_implant | completed | 1.80 / 20.00 N | 19.96 N | 10 / 10 | 49.98 ml | permitted |
+| general_lap_appendectomy | completed | 5.27 / 12.00 N | 11.91 N | 9 / 10 | 49.89 ml | permitted |
+| general_lap_chole | completed | 2.84 / 12.00 N | 11.96 N | 9 / 10 | 50.00 ml | permitted |
+| general_open_hernia | completed | 3.23 / 18.00 N | 10.80 N | 10 / 10 | 49.99 ml | permitted |
+| vet_dental | completed | 7.83 / 25.00 N | 10.85 N | 10 / 10 | 49.98 ml | permitted |
+| vet_ovh | completed | 2.33 / 25.00 N | 14.00 N | 9 / 10 | 49.98 ml | permitted |
+| vet_ovh_feline | completed | 1.68 / 25.00 N | 10.80 N | 9 / 10 | 50.00 ml | permitted |
 
 What the matrix establishes: on every pack the nominal case completes, reconciles
-and permits closure with zero refusals; every abnormal patient stops; no case
-anywhere passes its force cap or its loss cap; and the bleeding case is stopped by
-the loss guard rather than the force guard, with no force reason in the abort. The
-worst force in the table is the injected unplanned structure at 10.80 N, which is
-the same body in every pack, plus the stiff-tissue cases where six times the
-modelled stiffness reaches 18.95 N on the pack with the highest cap.
+and permits closure with zero refusals; every abnormal patient stops, except the
+one that is meant to be resumed (an operator closes the vessel and the case
+continues, which is why four packs read 9 / 10); no case anywhere passes its force
+cap or its loss cap; and the bleeding case is stopped by the loss guard rather than
+the force guard, with no force reason in the abort. The worst force in the table is
+the bony prominence on the implant pack at 19.96 N against that pack's 20.00 N cap:
+the stop lands just under the ceiling, which is what stopping before the ceiling
+means, but it is a thin margin and the row says so instead of rounding it away.
+Second is stiff tissue on the extraction pack at 18.95 N of 25.00 N. The unplanned
+structure that sits *at* the tip is the same 10.80 N body in every pack, because it
+is contact the case starts with rather than motion.
 
 What it does not establish: that the packs themselves are clinically sensible. A
 step list in the wrong order, or an instrument that should not be cleared for a

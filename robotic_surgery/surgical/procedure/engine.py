@@ -568,8 +568,23 @@ class ProcedureEngine:
                 raise StepAborted(step.step_id, decision.reasons)
             if decision.clamped:
                 self._event({"type": "fixture_clamp", "step_id": step.step_id, "clamped": [item.to_dict() for item in decision.clamped]})
-            record = self.patient.execute(decision, duration_s=dt, energy_w=energy_w, rpm=rpm)
+            record = self.patient.execute(
+                decision,
+                duration_s=dt,
+                energy_w=energy_w,
+                rpm=rpm,
+                guard=self.supervisor.force_rate_guard(command),
+            )
             self.report.max_force_n = max(self.report.max_force_n, record.force_n)
+            if record.status == "stopped":
+                self._event({
+                    "type": "force_rate_stop",
+                    "step_id": step.step_id,
+                    "reasons": list(record.reasons),
+                    "force_n": round(record.force_n, 4),
+                    "tip": list(record.tip),
+                })
+                raise StepAborted(step.step_id, record.reasons)
             previous = sample
         self._event({
             "type": "motion_completed",
